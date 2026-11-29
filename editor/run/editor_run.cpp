@@ -70,6 +70,10 @@ Error EditorRun::run(const String &p_scene, const String &p_write_movie, const V
 	args.push_back("--editor-pid");
 	args.push_back(itos(OS::get_singleton()->get_process_id()));
 
+	const Color splash_bg = EDITOR_GET("run/boot_splash/bg_color");
+	args.push_back("--boot-splash-bg-color");
+	args.push_back(splash_bg.to_html(true));
+
 	bool debug_collisions = EditorSettings::get_singleton()->get_project_metadata("debug_options", "run_debug_collisions", false);
 	bool debug_paths = EditorSettings::get_singleton()->get_project_metadata("debug_options", "run_debug_paths", false);
 	bool debug_navigation = EditorSettings::get_singleton()->get_project_metadata("debug_options", "run_debug_navigation", false);

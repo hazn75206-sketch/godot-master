@@ -219,6 +219,8 @@ static bool show_help = false;
 static uint64_t quit_after = 0;
 #ifdef TOOLS_ENABLED
 static ProcessID editor_pid = 0;
+static Color boot_splash_bg_override = Color(0, 0, 0, 0);
+static bool boot_splash_bg_override_set = false;
 static bool found_project = false;
 static bool recovery_mode = false;
 static bool auto_build_solutions = false;
@@ -1936,6 +1938,15 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				OS::get_singleton()->print("Missing editor PID argument, aborting.\n");
 				goto error;
 			}
+		} else if (arg == "--boot-splash-bg-color") { // not exposed to user
+			if (N) {
+				boot_splash_bg_override = Color::from_string(N->get(), Color(0, 0, 0, 0));
+				boot_splash_bg_override_set = true;
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Missing boot splash background color argument, aborting.\n");
+				goto error;
+			}
 #endif // TOOLS_ENABLED
 		} else if (arg == "--disable-render-loop") {
 			disable_render_loop = true;
@@ -3390,6 +3401,11 @@ Error Main::setup2(bool p_show_boot_logo) {
 		}
 
 		Color boot_bg_color = GLOBAL_DEF_BASIC("application/boot_splash/bg_color", boot_splash_bg_color);
+#ifdef TOOLS_ENABLED
+		if (boot_splash_bg_override_set) {
+			boot_bg_color = boot_splash_bg_override;
+		}
+#endif
 		DisplayServer::set_early_window_clear_color_override(true, boot_bg_color);
 
 		DisplayServerEnums::Context context;
@@ -4037,6 +4053,11 @@ void Main::setup_boot_logo() {
 
 #if defined(TOOLS_ENABLED) && !defined(NO_EDITOR_SPLASH)
 		boot_bg_color = GLOBAL_DEF_BASIC("application/boot_splash/bg_color", (editor || project_manager) ? boot_splash_editor_bg_color : boot_splash_bg_color);
+#endif
+#ifdef TOOLS_ENABLED
+		if (boot_splash_bg_override_set) {
+			boot_bg_color = boot_splash_bg_override;
+		}
 #endif
 		if (boot_logo.is_valid()) {
 			RenderingServer::get_singleton()->set_boot_image_with_stretch(boot_logo, boot_bg_color, boot_stretch_mode, boot_logo_filter);
@@ -4837,7 +4858,12 @@ int Main::start() {
 					const bool splash_show_image = GLOBAL_DEF_BASIC("application/boot_splash/show_image", true);
 					const float animation_duration = GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "application/boot_splash/animation_duration", PROPERTY_HINT_RANGE, "0.5,10.0,0.1,suffix:s"), 4.0f);
 					const float animation_hold = GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "application/boot_splash/animation_hold", PROPERTY_HINT_RANGE, "0.0,10.0,0.1,suffix:s"), 2.3f);
-					const Color splash_bg = GLOBAL_DEF_BASIC("application/boot_splash/bg_color", Color(0.14f, 0.14f, 0.14f));
+					Color splash_bg = GLOBAL_DEF_BASIC("application/boot_splash/bg_color", Color(0.14f, 0.14f, 0.14f));
+#ifdef TOOLS_ENABLED
+					if (boot_splash_bg_override_set) {
+						splash_bg = boot_splash_bg_override;
+					}
+#endif
 
 					Ref<Image> splash_image;
 					String splash_path = GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "application/boot_splash/image", PROPERTY_HINT_FILE, "*.png"), String());

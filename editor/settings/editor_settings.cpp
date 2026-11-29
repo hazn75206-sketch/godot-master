@@ -1115,6 +1115,8 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
 
 	/* Run */
 
+	EDITOR_SETTING_BASIC(Variant::COLOR, PROPERTY_HINT_NONE, "run/boot_splash/bg_color", Color(0, 0, 0, 0), "")
+
 	// Window placement
 #ifndef ANDROID_ENABLED
 	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_ENUM, "run/window_placement/rect", 1, "Top Left,Centered,Custom Position,Force Maximized,Force Fullscreen")
