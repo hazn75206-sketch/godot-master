@@ -686,7 +686,7 @@ void McpFileManager::_on_rename() {
 	input_action = "rename|" + sel[0];
 	input_edit->set_text(sel[0].get_file());
 	input_dialog->set_title("Ganti nama");
-	input_dialog->popup_centered(Vector2i(420, 140));
+	input_dialog->popup_centered(Vector2i(300, 140));
 	input_edit->grab_focus();
 	input_edit->select_all();
 }
@@ -1188,7 +1188,7 @@ void McpFileManager::_show_info(const Vector<String> &p_src) {
 	Label *lb = memnew(Label);
 	lb->set_text(txt);
 	lb->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	lb->set_custom_minimum_size(Vector2(420, 200));
+	lb->set_custom_minimum_size(Vector2(280, 160));
 	dlg->add_child(lb);
 	add_child(dlg);
 	dlg->popup_centered();
@@ -1271,10 +1271,11 @@ void McpFileManagerPlugin::_open_manager() {
 		print_line("FM: buat Window baru");
 		win = memnew(Window);
 		win->set_title("File Manager");
-		win->set_min_size(Vector2i(640, 420));
+		// Ukuran minimum lama 640px terlalu lebar untuk editor Android portrait.
+		win->set_min_size(Vector2i(300, 380));
 		win->connect("close_requested", callable_mp(win, &Window::hide));
 		fm = memnew(McpFileManager);
-		fm->set_anchors_preset(Control::PRESET_FULL_RECT);
+		fm->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 		win->add_child(fm);
 		ei->get_base_control()->add_child(win);
 	}
@@ -1283,7 +1284,10 @@ void McpFileManagerPlugin::_open_manager() {
 		win->hide();
 	} else {
 		print_line("FM: tampilkan window");
-		win->popup_centered(Vector2i(1000, 620));
+		Vector2 viewport_size = ei->get_base_control()->get_viewport_rect().size;
+		int target_width = CLAMP(int(viewport_size.x * 0.96f), 320, 720);
+		int target_height = CLAMP(int(viewport_size.y * 0.86f), 420, 820);
+		win->popup_centered(Vector2i(target_width, target_height));
 		fm->open_dir(fm->get_current_dir().is_empty() ? "/storage/emulated/0/Documents" : fm->get_current_dir());
 	}
 }
