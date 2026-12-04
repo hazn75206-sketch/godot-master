@@ -10,7 +10,7 @@ AI agent bisa mengontrol editor dan membuat game: scene, node, script, run game,
 - **Auto-start (default OFF)**: aktifkan `mcp/enabled` di Editor > Editor Settings; server aktif tanpa perlu buka project (Project Manager) dan di dalam project
 - **Notifikasi Android**: "Server MCP hidup" + tombol **"Salin URL MCP"** (copy clipboard) dan **"Matikan server"** (foreground service → server tetap jalan saat editor di-background)
 - **Token auth opsional** untuk akses LAN
-- **26 tools**: project info, list/read/write file, project settings, scene tree, open/create/save scene, add/remove/rename/reparent node, get/set property (undoable), read/write/attach script, run/stop game, send input, screenshot (PNG), server info
+- **MCP developer tools**: project info, filesystem access, scene hierarchy/editing, node property inspection, script creation/checking, resource validation, error/log diagnostics, run/stop game, screenshots, batch execution, dan `editor_mobile_info` untuk membaca ukuran layar, safe area, viewport, serta konfigurasi touchscreen Android
 - **Notifikasi MCP ke client**: `notifications/scene_changed`, `notifications/game_started`, `notifications/game_stopped`
 
 ## Konfigurasi (Editor > Editor Settings, cari "mcp")
