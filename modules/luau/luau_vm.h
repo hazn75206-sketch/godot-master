@@ -8,6 +8,7 @@
 #include "core/variant/variant.h"
 
 struct lua_State;
+class Node;
 
 class LuauVM : public RefCounted {
 	GDCLASS(LuauVM, RefCounted);
@@ -24,6 +25,7 @@ public:
 	LuauVM();
 	~LuauVM();
 
+	void bind_node(Node *p_node);
 	Error validate_source(const String &p_source);
 	Error execute_source(const String &p_source);
 	Error call_function(const String &p_function_name);

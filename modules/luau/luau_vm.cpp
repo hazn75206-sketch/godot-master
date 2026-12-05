@@ -6,6 +6,7 @@
 
 #include "core/object/class_db.h"
 #include "core/string/ustring.h"
+#include "scene/main/node.h"
 
 #include "lua.h"
 #include "lualib.h"
@@ -13,6 +14,72 @@
 
 #include <cstdlib>
 #include <cstring>
+
+
+static Node *_get_bound_node(lua_State *p_state) {
+	return static_cast<Node *>(lua_touserdata(p_state, lua_upvalueindex(1)));
+}
+
+static int _luau_node_get_name(lua_State *p_state) {
+	Node *node = _get_bound_node(p_state);
+	if (!node) { lua_pushnil(p_state); return 1; }
+	CharString value = String(node->get_name()).utf8();
+	lua_pushlstring(p_state, value.get_data(), value.length());
+	return 1;
+}
+
+static int _luau_node_queue_free(lua_State *p_state) {
+	Node *node = _get_bound_node(p_state);
+	if (node) node->queue_free();
+	return 0;
+}
+
+static int _luau_node_is_inside_tree(lua_State *p_state) {
+	Node *node = _get_bound_node(p_state);
+	lua_pushboolean(p_state, node && node->is_inside_tree());
+	return 1;
+}
+
+static int _luau_node_set_process(lua_State *p_state) {
+	Node *node = _get_bound_node(p_state);
+	if (node) node->set_process(lua_toboolean(p_state, 2) != 0);
+	return 0;
+}
+
+static int _luau_node_set_physics_process(lua_State *p_state) {
+	Node *node = _get_bound_node(p_state);
+	if (node) node->set_physics_process(lua_toboolean(p_state, 2) != 0);
+	return 0;
+}
+
+static int _luau_node_get_child_count(lua_State *p_state) {
+	Node *node = _get_bound_node(p_state);
+	lua_pushinteger(p_state, node ? node->get_child_count() : 0);
+	return 1;
+}
+
+void LuauVM::bind_node(Node *p_node) {
+	if (!state || !p_node) return;
+	lua_newtable(state);
+	struct Binding { const char *name; lua_CFunction function; };
+	const Binding bindings[] = {
+		{ "get_name", _luau_node_get_name },
+		{ "queue_free", _luau_node_queue_free },
+		{ "is_inside_tree", _luau_node_is_inside_tree },
+		{ "set_process", _luau_node_set_process },
+		{ "set_physics_process", _luau_node_set_physics_process },
+		{ "get_child_count", _luau_node_get_child_count },
+	};
+	for (const Binding &binding : bindings) {
+		lua_pushlightuserdata(state, p_node);
+		lua_pushcclosure(state, binding.function, 1);
+		lua_setfield(state, -2, binding.name);
+	}
+	lua_pushvalue(state, -1);
+	lua_setglobal(state, "self");
+	lua_setglobal(state, "node");
+}
+
 
 LuauVM::LuauVM() {
 	state = luaL_newstate();

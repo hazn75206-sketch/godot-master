@@ -70,6 +70,7 @@ LuauScriptInstance::LuauScriptInstance(Object *p_owner, const Ref<LuauScript> &p
 	script = p_script;
 	vm.instantiate();
 	if (vm.is_valid()) {
+		vm->bind_node(Object::cast_to<Node>(owner));
 		Error err = vm->execute_source(script->get_source_code());
 		if (err != OK) {
 			ERR_PRINT(vformat("Luau runtime error in %s: %s", script->get_script_path(), vm->get_last_error()));
