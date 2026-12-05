@@ -191,3 +191,16 @@ The smallest responsible first code PR is **VM/build foundation only**:
 - The full pure-virtual method surface of `ScriptLanguage`, `Script`, and `ScriptInstance` must be enumerated from the exact checked-out header when implementing the language classes.
 - The exact `EditorLanguage` interface and syntax-highlighter registration should be verified against the editor headers in this branch before coding.
 - This source audit did not run SCons, compile a desktop binary, compile Android templates, or execute Luau. No build or runtime support is claimed.
+
+
+## Upstream Luau dependency check
+
+A candidate upstream revision was inspected on 2026-12-05:
+
+- Repository: `luau-lang/luau`
+- Candidate commit: `5d0e79e61d11ac01888802afabf2476d4e18a0f4`
+- Upstream license: MIT (`LICENSE.txt`, Roblox Corporation and Lua.org/PUC-Rio notices).
+- Upstream CMake defines separate static targets including `Luau.VM`, `Luau.Compiler`, `Luau.Ast`, and offline analysis/code-generation components.
+- The runtime-only build should link only the required runtime pieces; do not ship Luau's CLI, analysis/type-checker, REPL, or test executables in Android game templates unless a separately justified editor feature needs them.
+
+This commit is a **candidate pin for review**, not yet vendored into this repository. Before adopting it, confirm its release stability, source list, license notices, and ABI build behavior. The SCons integration must compile the selected source set directly or use a deterministic cross-build integration; it must not download arbitrary `master` during a normal build.
