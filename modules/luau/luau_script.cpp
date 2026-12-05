@@ -15,10 +15,8 @@
 LuauLanguage *luau_language = nullptr;
 
 void LuauScript::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("get_source_code"), &LuauScript::get_source_code);
-	ClassDB::bind_method(D_METHOD("set_source_code", "source"), &LuauScript::set_source_code);
-	ClassDB::bind_method(D_METHOD("reload"), &LuauScript::reload);
-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "source_code", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR), "set_source_code", "get_source_code");
+	// Script already binds source_code, get_source_code(), set_source_code(), and reload().
+	// Rebinding inherited members causes duplicate ClassDB registration errors.
 }
 
 Error LuauScript::reload(bool p_keep_state) {

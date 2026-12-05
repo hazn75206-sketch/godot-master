@@ -88,7 +88,6 @@ LuauVM::LuauVM() {
 	state = luaL_newstate();
 	if (state) {
 		luaL_openlibs(state);
-		luaL_sandbox(state);
 	} else {
 		last_error = "Unable to create Luau VM state.";
 	}
