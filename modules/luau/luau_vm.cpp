@@ -75,9 +75,12 @@ void LuauVM::bind_node(Node *p_node) {
 		lua_pushcclosure(state, binding.function, 1);
 		lua_setfield(state, -2, binding.name);
 	}
+	lua_setreadonly(state, -1, true);
+	lua_setreadonly(state, LUA_GLOBALSINDEX, false);
 	lua_pushvalue(state, -1);
 	lua_setglobal(state, "self");
 	lua_setglobal(state, "node");
+	lua_setreadonly(state, LUA_GLOBALSINDEX, true);
 }
 
 
