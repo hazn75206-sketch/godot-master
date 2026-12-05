@@ -80,7 +80,7 @@ void LuauVM::bind_node(Node *p_node) {
 	lua_pushvalue(state, -1);
 	lua_setglobal(state, "self");
 	lua_setglobal(state, "node");
-	lua_setreadonly(state, LUA_GLOBALSINDEX, true);
+	// Keep the global environment writable so script chunks can declare callbacks.
 }
 
 
