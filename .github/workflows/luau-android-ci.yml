@@ -35,12 +35,21 @@ jobs:
           java-version: 17
       - name: Setup Python and SCons
         uses: ./.github/actions/godot-deps
+      - name: Download Swappy
+        id: swappy_sdk
+        shell: sh
+        run: |
+          if python ./misc/scripts/install_swappy_android.py; then
+            echo "SWAPPY_ENABLED=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "SWAPPY_ENABLED=no" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build Android editor (arm64)
         uses: ./.github/actions/godot-build
         with:
           platform: android
           target: editor
-          scons-flags: module_text_server_fb_enabled=yes arch=arm64 production=yes -j4
+          scons-flags: module_text_server_fb_enabled=yes arch=arm64 production=yes -j4 swappy=${{ steps.swappy_sdk.outputs.SWAPPY_ENABLED }}
 
   android-template-release-arm64:
     runs-on: ubuntu-26.04
@@ -57,9 +66,18 @@ jobs:
           java-version: 17
       - name: Setup Python and SCons
         uses: ./.github/actions/godot-deps
+      - name: Download Swappy
+        id: swappy_sdk
+        shell: sh
+        run: |
+          if python ./misc/scripts/install_swappy_android.py; then
+            echo "SWAPPY_ENABLED=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "SWAPPY_ENABLED=no" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build Android release export template (arm64)
         uses: ./.github/actions/godot-build
         with:
           platform: android
           target: template_release
-          scons-flags: module_text_server_fb_enabled=yes arch=arm64 production=yes -j4
+          scons-flags: module_text_server_fb_enabled=yes arch=arm64 production=yes -j4 swappy=${{ steps.swappy_sdk.outputs.SWAPPY_ENABLED }}
