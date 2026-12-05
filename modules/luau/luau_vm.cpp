@@ -72,7 +72,7 @@ void LuauVM::bind_node(Node *p_node) {
 	};
 	for (const Binding &binding : bindings) {
 		lua_pushlightuserdata(state, p_node);
-		lua_pushcclosure(state, binding.function, 1);
+		lua_pushcclosure(state, binding.function, binding.name, 1);
 		lua_setfield(state, -2, binding.name);
 	}
 	lua_setreadonly(state, -1, true);

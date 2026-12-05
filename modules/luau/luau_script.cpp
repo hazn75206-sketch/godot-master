@@ -6,7 +6,6 @@
 
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
-#include "core/object/object_db.h"
 #include "scene/main/node.h"
 
 #ifdef TOOLS_ENABLED
