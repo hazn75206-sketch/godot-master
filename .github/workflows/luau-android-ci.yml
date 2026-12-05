@@ -1,13 +1,6 @@
 name: Luau Android build verification
 
 on:
-  pull_request:
-    branches:
-      - mcp-log-tools-shot
-    paths:
-      - 'modules/luau/**'
-      - '.gitmodules'
-      - '.github/workflows/luau-android-ci.yml'
   workflow_dispatch:
 
 permissions:

@@ -7,6 +7,9 @@ on:
         required: false
         type: boolean
         default: false
+  pull_request:
+    branches: [mcp-log-tools-shot]
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: write
@@ -117,6 +120,7 @@ jobs:
           ls -l bin/android_editor_builds/
 
       - name: Release APK (per-build)
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
