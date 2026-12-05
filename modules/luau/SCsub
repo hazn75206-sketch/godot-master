@@ -15,6 +15,7 @@ env_luau.Append(CPPPATH=[
     os.path.join(luau_root, "Common", "include"),
     os.path.join(luau_root, "VM", "include"),
     os.path.join(luau_root, "Ast", "include"),
+    os.path.join(luau_root, "Bytecode", "include"),
     os.path.join(luau_root, "Compiler", "include"),
 ])
 
@@ -23,6 +24,7 @@ env_luau.Append(CPPPATH=[
 # bytecode export support are implemented.
 env_luau.add_source_files(env.modules_sources, os.path.join(luau_root, "Common", "src", "*.cpp"))
 env_luau.add_source_files(env.modules_sources, os.path.join(luau_root, "Ast", "src", "*.cpp"))
+env_luau.add_source_files(env.modules_sources, os.path.join(luau_root, "Bytecode", "src", "*.cpp"))
 env_luau.add_source_files(env.modules_sources, os.path.join(luau_root, "Compiler", "src", "*.cpp"))
 env_luau.add_source_files(env.modules_sources, os.path.join(luau_root, "VM", "src", "*.cpp"))
 
