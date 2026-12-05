@@ -43,6 +43,10 @@ ScriptInstance *LuauScript::instance_create(Object *p_this) {
 	}
 	LuauScriptInstance *instance = memnew(LuauScriptInstance(p_this, Ref<LuauScript>(this)));
 	p_this->set_script_instance(instance);
+	if (Node *node = Object::cast_to<Node>(p_this)) {
+		node->set_process(has_method("_process"));
+		node->set_physics_process(has_method("_physics_process"));
+	}
 	return instance;
 }
 
