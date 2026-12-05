@@ -13,7 +13,7 @@
 #include "core/object/editor_language.h"
 #endif
 
-static LuauLanguage *luau_language = nullptr;
+LuauLanguage *luau_language = nullptr;
 
 void LuauScript::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_source_code"), &LuauScript::get_source_code);
@@ -35,6 +35,15 @@ Error LuauScript::reload(bool p_keep_state) {
 		ERR_PRINT(vformat("Luau compile error in %s: %s", script_path, validator->get_last_error()));
 	}
 	return err;
+}
+
+ScriptInstance *LuauScript::instance_create(Object *p_this) {
+	if (!valid || p_this == nullptr || p_this->get_script_instance() != nullptr) {
+		return nullptr;
+	}
+	LuauScriptInstance *instance = memnew(LuauScriptInstance(p_this, Ref<LuauScript>(this)));
+	p_this->set_script_instance(instance);
+	return instance;
 }
 
 ScriptLanguage *LuauScript::get_language() const {

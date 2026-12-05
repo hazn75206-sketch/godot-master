@@ -7,6 +7,9 @@
 #include "core/object/script_language.h"
 #include "luau_vm.h"
 
+class LuauLanguage;
+extern LuauLanguage *luau_language;
+
 class LuauScript : public Script {
 	GDCLASS(LuauScript, Script);
 

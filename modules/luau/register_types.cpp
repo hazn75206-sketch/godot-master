@@ -13,6 +13,7 @@
 
 static Ref<ResourceFormatLoaderLuau> resource_loader_luau;
 static Ref<ResourceFormatSaverLuau> resource_saver_luau;
+extern LuauLanguage *luau_language;
 
 void initialize_luau_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SERVERS) {
