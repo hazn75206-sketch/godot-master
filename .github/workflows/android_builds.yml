@@ -1,6 +1,12 @@
 name: 🤖 Android Builds
 on:
   workflow_dispatch:
+    inputs:
+      build_android_templates:
+        description: 'Build Android export templates (not needed for editor APK only)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -131,6 +137,7 @@ jobs:
           path: bin/android_editor_builds/
 
   build-android-templates:
+    if: ${{ inputs.build_android_templates }}
     runs-on: ubuntu-26.04
     name: Android export templates (arm64)
     timeout-minutes: 120

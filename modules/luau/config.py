@@ -1,6 +1,4 @@
 def can_build(env, platform):
-    # Luau's VM requires C++11; its compiler and AST libraries require C++17.
-    # Godot's current toolchains satisfy this on supported desktop/Android builds.
     return True
 
 
@@ -9,8 +7,8 @@ def configure(env):
 
 
 def get_doc_classes():
-    return []
+    return ["LuauScript", "LuauVM"]
 
 
 def get_doc_path():
-    return ""
+    return "doc_classes"

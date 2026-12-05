@@ -1,33 +1,46 @@
-# Luau module (initial VM foundation)
+# Luau scripting module
 
-This module embeds the upstream Luau compiler and VM in Godot.
+This module embeds the upstream Luau compiler and VM and registers **Luau** as a second Godot script language. GDScript remains unchanged and available.
 
 ## Dependency
 
-The upstream source is pinned as a git submodule at:
+- Upstream: https://github.com/luau-lang/luau
+- Pinned commit: `5d0e79e61d11ac01888802afabf2476d4e18a0f4`
+- License: MIT. Keep upstream license and attribution.
 
-- Repository: https://github.com/luau-lang/luau
-- Commit: `5d0e79e61d11ac01888802afabf2476d4e18a0f4`
-- License: MIT (retain the upstream `LICENSE.txt` and attribution).
-
-Initialize/update the dependency before configuring SCons:
+Initialize the dependency before building:
 
 ```sh
 git submodule update --init --recursive modules/luau/luau
 ```
 
-Do not fetch an unpinned branch or download sources from SCons.
+SCons does not download unpinned sources.
 
-## Current scope
+## Current integration
 
-- Builds upstream Common, Ast, Compiler, and VM source as a built-in Godot module.
-- Exposes a minimal `LuauVM` RefCounted class with source execution and error retrieval.
-- Uses Luau bytecode compilation followed by VM loading/execution.
-- Does not require JIT/native code generation.
-- VM state uses Luau's standard allocator and standard libraries with the safe environment enabled.
+- `.luau` script resource loading and saving.
+- Luau appears as a script language through ScriptServer and can be selected in script creation.
+- Script validation compiles source with Luau.
+- Script instances execute source and dispatch Node lifecycle callbacks: `_enter_tree`, `_ready`, `_process(delta)`, `_physics_process(delta)`, and `_exit_tree`.
+- The script receives `self` (also aliased as `node`) with a limited initial Node API: `get_name()`, `queue_free()`, `is_inside_tree()`, `set_process(bool)`, `set_physics_process(bool)`, and `get_child_count()`.
+- Luau VM/compiler are included in Android editor and runtime module builds.
 
-## Not implemented yet
+## Example
 
-This is not yet a full Godot scripting language. In particular, it does not yet implement `ScriptLanguage`, `Script`, or `ScriptInstance`; does not bind Node/SceneTree APIs; and does not provide Attach Script integration, editor syntax services, debugger integration, resource loading, or Android export-plugin handling. Those are subsequent milestones.
+```lua
+--!strict
 
-The module must be compiled and tested on each target ABI before claiming Android support. Luau bytecode is version-specific; exported bytecode must be regenerated when the embedded Luau version changes.
+function _ready()
+    print("Luau attached to " .. self:get_name())
+end
+
+function _process(delta: number)
+    -- Runs every process frame.
+end
+```
+
+## Current limitations
+
+This is an initial usable integration, not feature parity with GDScript. The Godot API binding currently exposes only the methods listed above. Script properties/exports, signals, inheritance, complete Variant marshalling, syntax highlighting/autocomplete, debugger stack integration, and bytecode export optimization are not implemented yet. Scripts are stored as source text and compiled by the embedded Luau compiler at runtime.
+
+Luau is not fully compatible with standard Lua 5.4. Use Luau syntax and libraries.
