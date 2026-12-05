@@ -1,0 +1,88 @@
+/**************************************************************************/
+/*  luau_vm.cpp                                                           */
+/**************************************************************************/
+
+#include "luau_vm.h"
+
+#include "core/string/ustring.h"
+
+#include "lua.h"
+#include "lualib.h"
+#include "luacode.h"
+
+#include <cstdlib>
+#include <cstring>
+
+LuauVM::LuauVM() {
+    state = luaL_newstate();
+    if (state) {
+        luaL_openlibs(state);
+        luaL_sandbox(state);
+    } else {
+        last_error = "Unable to create Luau VM state.";
+    }
+}
+
+LuauVM::~LuauVM() {
+    reset();
+}
+
+void LuauVM::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("execute_source", "source"), &LuauVM::execute_source);
+    ClassDB::bind_method(D_METHOD("get_last_error"), &LuauVM::get_last_error);
+    ClassDB::bind_method(D_METHOD("reset"), &LuauVM::reset);
+}
+
+Error LuauVM::execute_source(const String &p_source) {
+    last_error = String();
+
+    if (!state) {
+        last_error = "Luau VM is not initialized.";
+        return ERR_UNAVAILABLE;
+    }
+
+    CharString source_utf8 = p_source.utf8();
+    size_t bytecode_size = 0;
+    char *bytecode = luau_compile(source_utf8.get_data(), source_utf8.length(), nullptr, &bytecode_size);
+
+    if (!bytecode || bytecode_size == 0) {
+        if (bytecode) {
+            free(bytecode);
+        }
+        last_error = "Luau compiler returned empty bytecode.";
+        return ERR_COMPILATION_FAILED;
+    }
+
+    const int load_result = luau_load(state, "godot_chunk", bytecode, bytecode_size, 0);
+    free(bytecode);
+
+    if (load_result != 0) {
+        size_t error_length = 0;
+        const char *error_text = lua_tolstring(state, -1, &error_length);
+        last_error = error_text ? String::utf8(error_text, error_length) : String("Luau bytecode load failed.");
+        lua_pop(state, 1);
+        return ERR_PARSE_ERROR;
+    }
+
+    const int call_result = lua_pcall(state, 0, 0, 0);
+    if (call_result != 0) {
+        size_t error_length = 0;
+        const char *error_text = lua_tolstring(state, -1, &error_length);
+        last_error = error_text ? String::utf8(error_text, error_length) : String("Luau runtime error.");
+        lua_pop(state, 1);
+        return ERR_SCRIPT_FAILED;
+    }
+
+    return OK;
+}
+
+String LuauVM::get_last_error() const {
+    return last_error;
+}
+
+void LuauVM::reset() {
+    if (state) {
+        lua_close(state);
+        state = nullptr;
+    }
+}
