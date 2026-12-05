@@ -34,6 +34,7 @@
 #include "editor/scene/3d/node_3d_editor_viewport.h"
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
+#include "servers/display/display_server.h"
 #include "core/input/input_event.h"
 #include "core/object/class_db.h"
 #include "core/io/resource_uid.h"
@@ -1560,6 +1561,41 @@ static Variant _tool_editor_state(const Dictionary &p_args) {
 	return mcp_tool_ret_json(st);
 }
 
+static Variant _tool_editor_mobile_info(const Dictionary &p_args) {
+	Dictionary info;
+	DisplayServer *ds = DisplayServer::get_singleton();
+	if (ds) {
+		info["touchscreen_available"] = ds->is_touchscreen_available();
+		info["screen_size"] = ds->screen_get_size();
+		info["usable_screen_rect"] = ds->screen_get_usable_rect();
+		info["screen_dpi"] = ds->screen_get_dpi();
+	}
+	EditorInterface *ei = EditorInterface::get_singleton();
+	if (ei && ei->get_base_control()) {
+		info["editor_viewport_size"] = ei->get_base_control()->get_size();
+	}
+	EditorSettings *es = EditorSettings::get_singleton();
+	if (es) {
+		Dictionary touch;
+		static const char *touch_keys[] = {
+			"interface/touchscreen/enable_touch_optimizations",
+			"interface/touchscreen/enable_long_press_as_right_click",
+			"interface/touchscreen/enable_pan_and_scale_gestures",
+			"interface/touchscreen/haptic_on_long_press",
+			"interface/touchscreen/scale_gizmo_handles",
+			"interface/touchscreen/touch_actions_panel"
+		};
+		for (const char *key : touch_keys) {
+			String setting = key;
+			if (es->has_setting(setting)) {
+				touch[setting] = es->get_setting(setting);
+			}
+		}
+		info["touch_settings"] = touch;
+	}
+	return mcp_tool_ret_json(info);
+}
+
 static Variant _session_info() {
 	Dictionary d;
 	d["status"] = "active";
@@ -2553,6 +2589,7 @@ void mcp_register_tools(McpServer *p_server) {
 
 	// godot-ai compatible core tools.
 	p_server->register_tool("editor_state", "Ambil status editor: kesiapan (importing|playing|no_scene|ready), status bermain, scene aktif, dan url server.", _schema_any(Vector<String>()), _tool_editor_state);
+	p_server->register_tool("editor_mobile_info", "Diagnostik editor Android: ukuran layar, area aman, ukuran viewport, dukungan sentuh, dan pengaturan touchscreen aktif.", _schema_any(Vector<String>()), _tool_editor_mobile_info);
 	p_server->register_tool("server_info", "Alias dari editor_state.", _schema_any(Vector<String>()), _tool_editor_state);
 	p_server->register_tool("session_activate", "Aktifkan/laporkan session editor saat ini. Args: tidak ada.", _schema_any(Vector<String>()), _tool_session_activate);
 	p_server->register_tool("session_manage", "Informasi session. Args: op (info|activate).", _schema_any(Vector<String>{ "op" }), _tool_session_manage);
