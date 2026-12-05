@@ -4,6 +4,7 @@
 
 #include "luau_vm.h"
 
+#include "core/object/class_db.h"
 #include "core/string/ustring.h"
 
 #include "lua.h"
