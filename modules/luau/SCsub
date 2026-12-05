@@ -9,6 +9,11 @@ import os
 env_luau = env_modules.Clone()
 luau_root = "luau"
 
+# Luau's parser/compiler uses C++ exceptions internally. Godot disables
+# exceptions globally, so enable them only on this cloned module environment.
+# This keeps the engine and all other modules on Godot's default flags.
+env_luau.Append(CXXFLAGS=["-fexceptions"])
+
 # The Luau dependency is pinned as a git submodule. Do not download sources
 # during SCons builds: reproducible/offline builds must use the checked-out pin.
 env_luau.Append(CPPPATH=[
