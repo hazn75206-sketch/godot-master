@@ -29,6 +29,7 @@ public:
     ~LuauVM();
 
     Error execute_source(const String &p_source);
+    Error call_function(const String &p_function_name);
     String get_last_error() const;
     void reset();
 };

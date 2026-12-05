@@ -30,6 +30,7 @@ LuauVM::~LuauVM() {
 
 void LuauVM::_bind_methods() {
     ClassDB::bind_method(D_METHOD("execute_source", "source"), &LuauVM::execute_source);
+    ClassDB::bind_method(D_METHOD("call_function", "function_name"), &LuauVM::call_function);
     ClassDB::bind_method(D_METHOD("get_last_error"), &LuauVM::get_last_error);
     ClassDB::bind_method(D_METHOD("reset"), &LuauVM::reset);
 }
@@ -70,6 +71,34 @@ Error LuauVM::execute_source(const String &p_source) {
         size_t error_length = 0;
         const char *error_text = lua_tolstring(state, -1, &error_length);
         last_error = error_text ? String::utf8(error_text, error_length) : String("Luau runtime error.");
+        lua_pop(state, 1);
+        return ERR_SCRIPT_FAILED;
+    }
+
+    return OK;
+}
+
+Error LuauVM::call_function(const String &p_function_name) {
+    last_error = String();
+
+    if (!state) {
+        last_error = "Luau VM is not initialized.";
+        return ERR_UNAVAILABLE;
+    }
+
+    CharString function_name = p_function_name.utf8();
+    lua_getglobal(state, function_name.get_data());
+    if (!lua_isfunction(state, -1)) {
+        lua_pop(state, 1);
+        last_error = vformat("Luau callback '%s' was not found or is not a function.", p_function_name);
+        return ERR_DOES_NOT_EXIST;
+    }
+
+    const int call_result = lua_pcall(state, 0, 0, 0);
+    if (call_result != 0) {
+        size_t error_length = 0;
+        const char *error_text = lua_tolstring(state, -1, &error_length);
+        last_error = error_text ? String::utf8(error_text, error_length) : String("Luau callback runtime error.");
         lua_pop(state, 1);
         return ERR_SCRIPT_FAILED;
     }
