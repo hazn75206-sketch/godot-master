@@ -7,7 +7,7 @@ Import("env_modules")
 import os
 
 env_luau = env_modules.Clone()
-luau_root = os.path.join("modules", "luau", "luau")
+luau_root = "luau"
 
 # The Luau dependency is pinned as a git submodule. Do not download sources
 # during SCons builds: reproducible/offline builds must use the checked-out pin.
