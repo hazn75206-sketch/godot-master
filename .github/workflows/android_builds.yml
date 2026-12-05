@@ -1,6 +1,15 @@
 name: 🤖 Android Builds
 on:
   workflow_dispatch:
+    inputs:
+      build_android_templates:
+        description: 'Build Android export templates (not needed for editor APK only)'
+        required: false
+        type: boolean
+        default: false
+  pull_request:
+    branches: [mcp-log-tools-shot]
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: write
@@ -111,6 +120,7 @@ jobs:
           ls -l bin/android_editor_builds/
 
       - name: Release APK (per-build)
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -131,6 +141,7 @@ jobs:
           path: bin/android_editor_builds/
 
   build-android-templates:
+    if: ${{ inputs.build_android_templates }}
     runs-on: ubuntu-26.04
     name: Android export templates (arm64)
     timeout-minutes: 120

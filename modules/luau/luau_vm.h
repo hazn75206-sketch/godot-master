@@ -1,0 +1,35 @@
+/**************************************************************************/
+/*  luau_vm.h                                                             */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/object/ref_counted.h"
+#include "core/variant/variant.h"
+
+struct lua_State;
+class Node;
+
+class LuauVM : public RefCounted {
+	GDCLASS(LuauVM, RefCounted);
+
+	lua_State *state = nullptr;
+	String last_error;
+
+	Error _call_function(const String &p_function_name, bool p_has_number_argument, double p_number_argument);
+
+protected:
+	static void _bind_methods();
+
+public:
+	LuauVM();
+	~LuauVM();
+
+	void bind_node(Node *p_node);
+	Error validate_source(const String &p_source);
+	Error execute_source(const String &p_source);
+	Error call_function(const String &p_function_name);
+	Error call_function_with_number(const String &p_function_name, double p_argument);
+	String get_last_error() const;
+	void reset();
+};
