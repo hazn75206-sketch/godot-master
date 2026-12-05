@@ -1,0 +1,3 @@
+[submodule "modules/luau/luau"]
+	path = modules/luau/luau
+	url = https://github.com/luau-lang/luau.git
