@@ -160,3 +160,34 @@ Before implementation, inspect this fork's exact Godot revision and report:
 - A minimal, buildable PR 1 scope and its test commands.
 
 The agent should flag incorrect assumptions and propose corrections before implementation. Do not merge this proposal or any later implementation PR automatically.
+
+
+## Repository audit against `mcp-log-tools-shot` (2026-12-05)
+
+The proposal was checked against the actual source tree at the PR base revision. These are confirmed integration facts, not assumptions:
+
+1. **Language registration is centralized in the core scripting API.** The declarations are in `core/object/script_language.h`. `ScriptServer` owns the language registry and exposes `register_language()`, `unregister_language()`, and `get_language_for_extension()`. A Luau module must implement the abstract contracts declared by this exact header, not copy signatures from another Godot version.
+2. **The Attach Script dialog enumerates registered languages.** `editor/script/script_create_dialog.cpp` iterates `ScriptServer::get_language_count()` and reads each language's `get_type()` to populate language choices. Therefore a correctly registered `LuauLanguage` is the primary discovery mechanism; a hard-coded Attach Script menu entry should not be necessary. The create-dialog path still needs to be tested for extension, icon, template, and built-in-script behavior.
+3. **GDScript provides the closest in-tree implementation pattern.** `modules/gdscript/register_types.cpp` registers its `ScriptLanguage`, Resource loader/saver, editor language, syntax highlighter, and export plugin at distinct module initialization levels. Luau should mirror the lifecycle pattern but must not copy GDScript-specific implementation details.
+4. **Built-in modules are discovered by SCons.** `modules/SCsub` iterates the detected module list and invokes each module's `SCsub`; `modules/gdscript/config.py` and `modules/gdscript/SCsub` are the concrete configuration/build examples. A new `modules/luau/config.py` and `SCsub` are required, with a pinned upstream source dependency.
+5. **Android architecture support is explicit.** This fork's `platform/android/detect.py` validates `arm32`, `arm64`, `x86_32`, and `x86_64`, and currently enforces Android API 24 as the minimum target. The Luau dependency must compile for every ABI the fork elects to ship; do not advertise ABI support until the module has built and run on it.
+6. **The current GDScript export behavior is module-owned.** GDScript installs an `EditorExportPlugin` from its editor initialization callback and converts `.gd` source to `.gdc` according to the selected script export mode. Luau needs its own export plugin and versioned bytecode metadata; it must not modify GDScript's export path.
+
+### Corrected implementation sequence
+
+The smallest responsible first code PR is **VM/build foundation only**:
+
+- Pin a specific upstream Luau commit and include the upstream license/notice.
+- Add a built-in `modules/luau` module with SCons detection and source integration.
+- Build the VM/compiler library for the desktop editor and Android ABIs supported by CI.
+- Add a small C++ wrapper for VM creation/destruction, bounded allocator ownership, source compilation, bytecode loading, and error conversion.
+- Add native unit tests for compile/execute/error/allocator behavior.
+- Keep `ScriptServer` registration, Attach Script, Node lifecycle, and export integration out of this first PR until the VM foundation builds cleanly.
+
+**Important dependency decision:** do not rely on an unpinned network download during SCons builds. The Luau source revision must be vendored or pinned as a reproducible submodule/subtree, and ordinary offline builds must use the checked-out source.
+
+### Audit limitations / items still requiring implementation-time verification
+
+- The full pure-virtual method surface of `ScriptLanguage`, `Script`, and `ScriptInstance` must be enumerated from the exact checked-out header when implementing the language classes.
+- The exact `EditorLanguage` interface and syntax-highlighter registration should be verified against the editor headers in this branch before coding.
+- This source audit did not run SCons, compile a desktop binary, compile Android templates, or execute Luau. No build or runtime support is claimed.
