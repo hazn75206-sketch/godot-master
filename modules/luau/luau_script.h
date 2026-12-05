@@ -5,6 +5,11 @@
 #pragma once
 
 #include "core/object/script_language.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
+#ifdef TOOLS_ENABLED
+#include "core/object/editor_language.h"
+#endif
 #include "luau_vm.h"
 
 class LuauLanguage;
@@ -107,6 +112,7 @@ public:
 	Vector<String> get_doc_comment_delimiters() const override { return Vector<String>({ "---" }); }
 	Vector<String> get_string_delimiters() const override { return Vector<String>({ "\"", "'" }); }
 	bool supports_builtin_mode() const override { return false; }
+	Ref<Script> make_template(const String &p_template, const String &p_class_name, const String &p_base_class_name) const override;
 	String make_function(const String &p_class, const String &p_name, const PackedStringArray &p_args) const override;
 	void add_global_constant(const StringName &p_variable, const Variant &p_value) override {}
 	String debug_get_error() const override { return last_error; }

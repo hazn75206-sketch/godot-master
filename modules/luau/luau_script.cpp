@@ -161,6 +161,18 @@ bool LuauLanguage::is_control_flow_keyword(const String &p_string) const {
 			p_string == "break" || p_string == "continue" || p_string == "return";
 }
 
+Ref<Script> LuauLanguage::make_template(const String &p_template, const String &p_class_name, const String &p_base_class_name) const {
+	Ref<LuauScript> script;
+	script.instantiate();
+	String source = p_template;
+	if (source.is_empty()) {
+		source = "--!strict\n\nfunction _ready()\n\tprint(\"Luau script ready\")\nend\n\nfunction _process(delta: number)\nend\n";
+	}
+	script->set_source_code(source);
+	script->reload();
+	return script;
+}
+
 String LuauLanguage::make_function(const String &p_class, const String &p_name, const PackedStringArray &p_args) const {
 	String args;
 	for (int i = 0; i < p_args.size(); i++) {
