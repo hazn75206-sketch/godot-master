@@ -55,8 +55,17 @@ ScriptLanguage *LuauScript::get_language() const {
 }
 
 void LuauScript::get_script_method_list(List<MethodInfo> *r_list) const {
-	// Function discovery is handled by the Luau compiler/runtime. The initial
-	// integration exposes lifecycle callbacks and dynamically callable methods.
+	for (int i = 0; i < source_code.get_slice_count("\n"); i++) {
+		String line = source_code.get_slice("\n", i).strip_edges();
+		if (!line.begins_with("function ")) {
+			continue;
+		}
+		String signature = line.substr(9).get_slice("(", 0).strip_edges();
+		signature = signature.get_slice(":", signature.get_slice_count(":") - 1).strip_edges();
+		if (!signature.is_empty()) {
+			r_list->push_back(MethodInfo(StringName(signature)));
+		}
+	}
 }
 
 bool LuauScript::has_method(const StringName &p_method) const {
@@ -102,7 +111,9 @@ Error LuauScriptInstance::_call(const StringName &p_method, const Variant **p_ar
 }
 
 void LuauScriptInstance::get_method_list(List<MethodInfo> *r_list) const {
-	// Dynamic Luau methods are resolved by has_method/callp.
+	if (script.is_valid()) {
+		script->get_script_method_list(r_list);
+	}
 }
 
 bool LuauScriptInstance::has_method(const StringName &p_method) const {
