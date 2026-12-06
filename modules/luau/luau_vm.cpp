@@ -5,6 +5,9 @@
 #include "luau_vm.h"
 
 #include "core/object/class_db.h"
+#include "core/object/object.h"
+#include "core/templates/hashfuncs.h"
+#include "core/variant/callable.h"
 #include "core/string/ustring.h"
 #include "scene/main/node.h"
 #include "scene/3d/node_3d.h"
@@ -14,16 +17,38 @@
 #include "luacode.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 
 
+struct LuauNodeRef {
+	ObjectID id;
+};
+
+static void _push_variant(lua_State *p_state, const Variant &p_value, LuauVM *p_vm = nullptr);
+static Variant _pop_variant(lua_State *p_state, int p_index);
+static void _push_node_proxy(lua_State *p_state, Node *p_node, LuauVM *p_vm);
+
 static Node *_get_bound_node(lua_State *p_state) {
-	return static_cast<Node *>(lua_touserdata(p_state, lua_upvalueindex(1)));
+	LuauNodeRef *ref = static_cast<LuauNodeRef *>(lua_touserdata(p_state, lua_upvalueindex(1)));
+	if (!ref) {
+		return nullptr;
+	}
+	return Object::cast_to<Node>(ObjectDB::get_instance(ref->id));
 }
 
-static void _push_variant(lua_State *p_state, const Variant &p_value);
-static Variant _pop_variant(lua_State *p_state, int p_index);
+static LuauVM *_get_bound_vm(lua_State *p_state) {
+	return static_cast<LuauVM *>(lua_touserdata(p_state, lua_upvalueindex(2)));
+}
+
+static Node *_node_from_proxy(lua_State *p_state, int p_index) {
+	LuauNodeRef *ref = static_cast<LuauNodeRef *>(lua_touserdata(p_state, p_index));
+	if (!ref) {
+		return nullptr;
+	}
+	return Object::cast_to<Node>(ObjectDB::get_instance(ref->id));
+}
 
 static int _luau_node_get(lua_State *p_state) {
 	Node *node = _get_bound_node(p_state);
@@ -42,7 +67,7 @@ static int _luau_node_get(lua_State *p_state) {
 		lua_pushnil(p_state);
 		return 1;
 	}
-	_push_variant(p_state, value);
+	_push_variant(p_state, value, _get_bound_vm(p_state));
 	return 1;
 }
 
@@ -79,10 +104,68 @@ static int _luau_node_call(lua_State *p_state) {
 		lua_pushnil(p_state);
 		return 1;
 	}
-	_push_variant(p_state, result);
+	_push_variant(p_state, result, _get_bound_vm(p_state));
 	return 1;
 }
 
+
+static int _luau_node_get_node(lua_State *p_state) {
+	Node *node = _get_bound_node(p_state);
+	const char *path = lua_tostring(p_state, 2);
+	if (!node || !path) {
+		lua_pushnil(p_state);
+		return 1;
+	}
+	Node *child = node->get_node_or_null(NodePath(String::utf8(path)));
+	if (!child) {
+		lua_pushnil(p_state);
+		return 1;
+	}
+	_push_node_proxy(p_state, child, _get_bound_vm(p_state));
+	return 1;
+}
+
+static int _luau_node_get_parent(lua_State *p_state) {
+	Node *node = _get_bound_node(p_state);
+	Node *parent = node ? node->get_parent() : nullptr;
+	if (!parent) {
+		lua_pushnil(p_state);
+		return 1;
+	}
+	_push_node_proxy(p_state, parent, _get_bound_vm(p_state));
+	return 1;
+}
+
+static int _luau_node_get_child(lua_State *p_state) {
+	Node *node = _get_bound_node(p_state);
+	const int index = lua_tointeger(p_state, 2);
+	if (!node || index < 0 || index >= node->get_child_count()) {
+		lua_pushnil(p_state);
+		return 1;
+	}
+	_push_node_proxy(p_state, node->get_child(index), _get_bound_vm(p_state));
+	return 1;
+}
+
+static int _luau_node_get_children(lua_State *p_state) {
+	Node *node = _get_bound_node(p_state);
+	const int count = node ? node->get_child_count() : 0;
+	lua_createtable(p_state, count, 0);
+	for (int i = 0; i < count; i++) {
+		_push_node_proxy(p_state, node->get_child(i), _get_bound_vm(p_state));
+		lua_rawseti(p_state, -2, i + 1);
+	}
+	return 1;
+}
+
+static int _luau_node_add_child(lua_State *p_state) {
+	Node *node = _get_bound_node(p_state);
+	Node *child = _node_from_proxy(p_state, 2);
+	if (node && child) {
+		node->add_child(child);
+	}
+	return 0;
+}
 
 static int _luau_node_get_name(lua_State *p_state) {
 	Node *node = _get_bound_node(p_state);
@@ -146,7 +229,7 @@ static int _luau_node3d_get_position(lua_State *p_state) {
 	return 1;
 }
 
-static void _push_variant(lua_State *p_state, const Variant &p_value) {
+static void _push_variant(lua_State *p_state, const Variant &p_value, LuauVM *p_vm) {
 	switch (p_value.get_type()) {
 		case Variant::NIL:
 			lua_pushnil(p_state);
@@ -212,7 +295,7 @@ static void _push_variant(lua_State *p_state, const Variant &p_value) {
 			Array value = p_value;
 			lua_createtable(p_state, value.size(), 0);
 			for (int i = 0; i < value.size(); i++) {
-				_push_variant(p_state, value[i]);
+				_push_variant(p_state, value[i], p_vm);
 				lua_rawseti(p_state, -2, i + 1);
 			}
 		} break;
@@ -221,9 +304,17 @@ static void _push_variant(lua_State *p_state, const Variant &p_value) {
 			Array keys = value.keys();
 			lua_createtable(p_state, 0, keys.size());
 			for (int i = 0; i < keys.size(); i++) {
-				_push_variant(p_state, keys[i]);
-				_push_variant(p_state, value[keys[i]]);
+				_push_variant(p_state, keys[i], p_vm);
+				_push_variant(p_state, value[keys[i]], p_vm);
 				lua_settable(p_state, -3);
+			}
+		} break;
+		case Variant::OBJECT: {
+			Object *object = p_value;
+			if (Node *node = Object::cast_to<Node>(object)) {
+				_push_node_proxy(p_state, node, p_vm);
+			} else {
+				lua_pushnil(p_state);
 			}
 		} break;
 		default:
@@ -244,6 +335,10 @@ static Variant _pop_variant(lua_State *p_state, int p_index) {
 			size_t length = 0;
 			const char *text = lua_tolstring(p_state, p_index, &length);
 			return String::utf8(text, length);
+		}
+		case LUA_TUSERDATA: {
+			Node *node = _node_from_proxy(p_state, p_index);
+			return node ? Variant(node) : Variant();
 		}
 		case LUA_TTABLE: {
 			const int table_index = p_index > 0 ? p_index : lua_gettop(p_state) + p_index + 1;
@@ -311,11 +406,115 @@ static void _open_safe_libs(lua_State *p_state) {
 	luaL_sandbox(p_state);
 }
 
-void LuauVM::bind_node(Node *p_node) {
-	if (!state || !p_node) return;
-	lua_newtable(state);
-	struct Binding { const char *name; lua_CFunction function; };
-	const Binding bindings[] = {
+class LuauCallable : public CallableCustom {
+	Ref<LuauVM> vm;
+	lua_State *state = nullptr;
+	int function_ref = LUA_NOREF;
+
+	static bool _compare_equal(const CallableCustom *p_a, const CallableCustom *p_b) {
+		return p_a == p_b;
+	}
+
+	static bool _compare_less(const CallableCustom *p_a, const CallableCustom *p_b) {
+		return p_a < p_b;
+	}
+
+public:
+	LuauCallable(const Ref<LuauVM> &p_vm, lua_State *p_state, int p_index) :
+			vm(p_vm), state(p_state) {
+		if (state) {
+			function_ref = lua_ref(state, p_index);
+		}
+	}
+
+	~LuauCallable() override {
+		if (state && function_ref != LUA_NOREF) {
+			lua_unref(state, function_ref);
+		}
+	}
+
+	uint32_t hash() const override {
+		return hash_one_uint64(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(this)));
+	}
+
+	String get_as_text() const override {
+		return "LuauCallable";
+	}
+
+	CompareEqualFunc get_compare_equal_func() const override {
+		return _compare_equal;
+	}
+
+	CompareLessFunc get_compare_less_func() const override {
+		return _compare_less;
+	}
+
+	ObjectID get_object() const override {
+		return ObjectID();
+	}
+
+	bool is_valid() const override {
+		return state && function_ref != LUA_NOREF && vm.is_valid();
+	}
+
+	void call(const Variant **p_arguments, int p_argcount, Variant &r_return_value, Callable::CallError &r_call_error) const override {
+		r_return_value = Variant();
+		if (!is_valid()) {
+			r_call_error.error = Callable::CallError::CALL_ERROR_INSTANCE_IS_NULL;
+			return;
+		}
+		lua_getref(state, function_ref);
+		if (!lua_isfunction(state, -1)) {
+			lua_pop(state, 1);
+			r_call_error.error = Callable::CallError::CALL_ERROR_INVALID_METHOD;
+			return;
+		}
+		for (int i = 0; i < p_argcount; i++) {
+			_push_variant(state, *p_arguments[i], vm.ptr());
+		}
+		if (lua_pcall(state, p_argcount, 1, 0) != 0) {
+			lua_pop(state, 1);
+			r_call_error.error = Callable::CallError::CALL_ERROR_INVALID_METHOD;
+			return;
+		}
+		r_return_value = _pop_variant(state, -1);
+		lua_pop(state, 1);
+		r_call_error.error = Callable::CallError::CALL_OK;
+	}
+};
+
+static int _luau_node_connect(lua_State *p_state) {
+	Node *node = _get_bound_node(p_state);
+	const char *signal = lua_tostring(p_state, 2);
+	if (!node || !signal || !lua_isfunction(p_state, 3)) {
+		return 0;
+	}
+	LuauVM *vm = _get_bound_vm(p_state);
+	if (!vm) {
+		return 0;
+	}
+	Ref<LuauVM> vm_ref(vm);
+	LuauCallable *custom = memnew(LuauCallable(vm_ref, p_state, 3));
+	Callable callable(custom);
+	node->connect(StringName(signal), callable);
+	return 0;
+}
+
+static void _push_node_proxy(lua_State *p_state, Node *p_node, LuauVM *p_vm) {
+	if (!p_node) {
+		lua_pushnil(p_state);
+		return;
+	}
+	lua_newtable(p_state);
+	const int table_index = lua_gettop(p_state);
+	LuauNodeRef *ref = static_cast<LuauNodeRef *>(lua_newuserdata(p_state, sizeof(LuauNodeRef)));
+	ref->id = p_node->get_instance_id();
+	const int ref_index = lua_gettop(p_state);
+	struct Binding {
+		const char *name;
+		lua_CFunction function;
+	};
+	static const Binding bindings[] = {
 		{ "get_name", _luau_node_get_name },
 		{ "queue_free", _luau_node_queue_free },
 		{ "is_inside_tree", _luau_node_is_inside_tree },
@@ -325,16 +524,31 @@ void LuauVM::bind_node(Node *p_node) {
 		{ "get", _luau_node_get },
 		{ "set", _luau_node_set },
 		{ "call", _luau_node_call },
+		{ "get_node", _luau_node_get_node },
+		{ "get_parent", _luau_node_get_parent },
+		{ "get_child", _luau_node_get_child },
+		{ "get_children", _luau_node_get_children },
+		{ "add_child", _luau_node_add_child },
+		{ "connect", _luau_node_connect },
 		{ "rotate_y", _luau_node3d_rotate_y },
 		{ "set_position", _luau_node3d_set_position },
 		{ "get_position", _luau_node3d_get_position },
 	};
 	for (const Binding &binding : bindings) {
-		lua_pushlightuserdata(state, p_node);
-		lua_pushcclosure(state, binding.function, binding.name, 1);
-		lua_setfield(state, -2, binding.name);
+		lua_pushvalue(p_state, ref_index);
+		lua_pushlightuserdata(p_state, p_vm);
+		lua_pushcclosure(p_state, binding.function, binding.name, 2);
+		lua_setfield(p_state, table_index, binding.name);
 	}
-	lua_setreadonly(state, -1, true);
+	lua_setreadonly(p_state, table_index, true);
+	lua_remove(p_state, ref_index);
+}
+
+void LuauVM::bind_node(Node *p_node) {
+	if (!state || !p_node) {
+		return;
+	}
+	_push_node_proxy(state, p_node, this);
 	lua_setreadonly(state, LUA_GLOBALSINDEX, false);
 	lua_pushvalue(state, -1);
 	lua_setglobal(state, "self");
@@ -466,7 +680,7 @@ Error LuauVM::call_function_with_args(const String &p_function_name, const Vecto
 		return ERR_DOES_NOT_EXIST;
 	}
 	for (const Variant &argument : p_args) {
-		_push_variant(state, argument);
+		_push_variant(state, argument, this);
 	}
 	const int return_count = r_ret ? 1 : 0;
 	const int call_result = lua_pcall(state, int(p_args.size()), return_count, 0);

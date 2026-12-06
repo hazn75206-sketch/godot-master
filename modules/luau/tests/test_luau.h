@@ -9,6 +9,7 @@
 #include "modules/luau/luau_script.h"
 #include "modules/luau/luau_vm.h"
 #include "scene/2d/node_2d.h"
+#include "scene/main/timer.h"
 
 namespace TestLuau {
 TEST_CASE("[Luau] VM executes a simple source chunk") {
@@ -92,5 +93,34 @@ TEST_CASE("[Luau] VM exposes property get/set and method calls") {
         CHECK(vm->execute_source("self:set('rotation', 1.5); assert(math.abs(self:get('rotation') - 1.5) < 0.001); assert(self:call('get_name') == 'LuauNode')") == OK);
     }
     memdelete(node);
+}
+
+TEST_CASE("[Luau] VM connects Luau callbacks to Godot signals") {
+    Timer *timer = memnew(Timer);
+    {
+        Ref<LuauVM> vm;
+        vm.instantiate();
+        vm->bind_node(timer);
+        CHECK(vm->execute_source("local hits = 0; self:connect('timeout', function() hits += 1 end); self:call('emit_signal', 'timeout'); function get_hits() return hits end") == OK);
+        Variant result;
+        CHECK(vm->call_function_with_args("get_hits", Vector<Variant>(), &result) == OK);
+        CHECK(int(result) == 1);
+    }
+    memdelete(timer);
+}
+
+TEST_CASE("[Luau] VM exposes safe node proxies") {
+    Node2D *parent = memnew(Node2D);
+    parent->set_name("Parent");
+    Node2D *child = memnew(Node2D);
+    child->set_name("Child");
+    parent->add_child(child);
+    {
+        Ref<LuauVM> vm;
+        vm.instantiate();
+        vm->bind_node(parent);
+        CHECK(vm->execute_source("local c = self:get_node('Child'); assert(c ~= nil); assert(c:get_name() == 'Child'); assert(self:get_child(0):get_name() == 'Child'); assert(self:get_child_count() == 1); assert(#self:get_children() == 1); assert(c:get_parent():get_name() == 'Parent'); assert(self:get_parent() == nil)") == OK);
+    }
+    memdelete(parent);
 }
 } // namespace TestLuau
