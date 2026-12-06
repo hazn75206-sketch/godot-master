@@ -6,11 +6,14 @@
 
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
+#include "core/templates/hash_set.h"
+#include "core/templates/local_vector.h"
 #include "scene/main/node.h"
 
 #include "Luau/Allocator.h"
 #include "Luau/Ast.h"
 #include "Luau/Lexer.h"
+#include "Luau/ParseResult.h"
 #include "Luau/Parser.h"
 
 #ifdef TOOLS_ENABLED
@@ -81,13 +84,19 @@ void LuauScript::_rebuild_methods() {
 	CharString source_utf8 = source_code.utf8();
 	Luau::Allocator allocator;
 	Luau::AstNameTable names(allocator);
-	Luau::ParseResult result = Luau::Parser::parse(source_utf8.get_data(), source_utf8.length(), names, allocator);
-	if (!result.errors.empty() || !result.root) {
+	try {
+		Luau::ParseResult result = Luau::Parser::parse(source_utf8.get_data(), source_utf8.length(), names, allocator);
+		if (!result.errors.empty() || !result.root) {
+			return;
+		}
+		LuauMethodCollector collector;
+		result.root->visit(&collector);
+		methods = collector.methods;
+	} catch (const Luau::ParseErrors &) {
+		return;
+	} catch (const Luau::ParseError &) {
 		return;
 	}
-	LuauMethodCollector collector;
-	result.root->visit(&collector);
-	methods = collector.methods;
 }
 
 void LuauScript::_bind_methods() {
@@ -287,6 +296,313 @@ String LuauLanguage::make_function(const String &p_class, const String &p_name, 
 	}
 	return "function " + p_name + "(" + args + ")\n\t\nend\n";
 }
+
+#ifdef TOOLS_ENABLED
+static void _append_editor_parse_error(List<EditorLanguage::ScriptError> *r_errors, const Luau::ParseError &p_error, const String &p_path) {
+	if (!r_errors) {
+		return;
+	}
+	EditorLanguage::ScriptError error;
+	error.path = p_path;
+	error.start_line = int(p_error.getLocation().begin.line) + 1;
+	error.start_column = int(p_error.getLocation().begin.column) + 1;
+	error.end_line = int(p_error.getLocation().end.line) + 1;
+	error.end_column = int(p_error.getLocation().end.column) + 1;
+	error.message = String::utf8(p_error.getMessage().c_str());
+	r_errors->push_back(error);
+}
+
+static bool _parse_editor_source(const String &p_source, Luau::ParseResult &r_result, List<EditorLanguage::ScriptError> *r_errors, const String &p_path) {
+	CharString source_utf8 = p_source.utf8();
+	Luau::Allocator allocator;
+	Luau::AstNameTable names(allocator);
+	try {
+		r_result = Luau::Parser::parse(source_utf8.get_data(), source_utf8.length(), names, allocator);
+	} catch (const Luau::ParseErrors &p_errors) {
+		for (const Luau::ParseError &error : p_errors.getErrors()) {
+			_append_editor_parse_error(r_errors, error, p_path);
+		}
+		return false;
+	} catch (const Luau::ParseError &p_error) {
+		_append_editor_parse_error(r_errors, p_error, p_path);
+		return false;
+	}
+	for (const Luau::ParseError &error : r_result.errors) {
+		_append_editor_parse_error(r_errors, error, p_path);
+	}
+	return r_result.errors.empty() && r_result.root != nullptr;
+}
+
+class LuauEditorFunctionCollector : public Luau::AstVisitor {
+public:
+	String target;
+	int target_line = -1;
+	List<String> *functions = nullptr;
+	HashSet<String> *seen = nullptr;
+
+	void add_function(const String &p_name, int p_line) {
+		if (p_name.is_empty()) {
+			return;
+		}
+		if (functions && (!seen || !seen->has(p_name))) {
+			functions->push_back(p_name);
+			if (seen) {
+				seen->insert(p_name);
+			}
+		}
+		if (!target.is_empty() && target == p_name) {
+			target_line = p_line;
+		}
+	}
+
+	bool visit(Luau::AstStatFunction *p_node) override {
+		if (p_node && p_node->name) {
+			String name;
+			if (Luau::AstExprGlobal *global = p_node->name->as<Luau::AstExprGlobal>()) {
+				name = _ast_name_to_string(global->name);
+			} else if (Luau::AstExprIndexName *index = p_node->name->as<Luau::AstExprIndexName>()) {
+				name = _ast_name_to_string(index->index);
+			}
+			add_function(name, int(p_node->location.begin.line));
+		}
+		return true;
+	}
+
+	bool visit(Luau::AstStatLocalFunction *p_node) override {
+		if (p_node && p_node->name) {
+			add_function(_ast_name_to_string(p_node->name->name), int(p_node->location.begin.line));
+		}
+		return true;
+	}
+};
+
+static void _collect_editor_functions(const String &p_source, List<String> *r_functions) {
+	if (!r_functions) {
+		return;
+	}
+	Luau::ParseResult result;
+	_parse_editor_source(p_source, result, nullptr, String());
+	if (!result.root) {
+		return;
+	}
+	HashSet<String> seen;
+	LuauEditorFunctionCollector collector;
+	collector.functions = r_functions;
+	collector.seen = &seen;
+	result.root->visit(&collector);
+}
+
+static int _find_editor_function(const String &p_source, const String &p_function) {
+	Luau::ParseResult result;
+	_parse_editor_source(p_source, result, nullptr, String());
+	if (!result.root) {
+		return -1;
+	}
+	LuauEditorFunctionCollector collector;
+	collector.target = p_function;
+	result.root->visit(&collector);
+	return collector.target_line;
+}
+
+static bool _is_word_char(char32_t p_char) {
+	return (p_char >= 'a' && p_char <= 'z') || (p_char >= 'A' && p_char <= 'Z') || (p_char >= '0' && p_char <= '9') || p_char == '_';
+}
+
+static int _completion_word_start(const String &p_code, int p_caret) {
+	int start = p_caret;
+	while (start > 0 && _is_word_char(p_code[start - 1])) {
+		start--;
+	}
+	return start;
+}
+
+static void _add_completion_option(List<EditorLanguage::CompletionOption> *r_options, HashSet<String> &r_seen, const String &p_text, EditorLanguage::CompletionKind p_kind, int p_location = EditorLanguage::CompletionLocation::LOCAL) {
+	if (!r_options || p_text.is_empty() || r_seen.has(p_text)) {
+		return;
+	}
+	r_seen.insert(p_text);
+	r_options->push_back(EditorLanguage::CompletionOption(p_text, p_kind, p_location));
+}
+
+static void _add_class_completions(const String &p_prefix, List<EditorLanguage::CompletionOption> *r_options, HashSet<String> &r_seen) {
+	LocalVector<StringName> classes;
+	ClassDB::get_class_list(classes);
+	int added = 0;
+	for (uint32_t i = 0; i < classes.size() && added < 300; i++) {
+		const String name = classes[i];
+		if (!p_prefix.is_empty() && !name.begins_with(p_prefix)) {
+			continue;
+		}
+		_add_completion_option(r_options, r_seen, name, EditorLanguage::CompletionKind::CLASS, EditorLanguage::CompletionLocation::OTHER);
+		added++;
+	}
+}
+
+void _append_property_completions(const String &p_class, const String &p_prefix, List<EditorLanguage::CompletionOption> *r_options, HashSet<String> &r_seen) {
+	List<PropertyInfo> properties;
+	ClassDB::get_property_list(StringName(p_class), &properties);
+	for (const PropertyInfo &property : properties) {
+		if (!p_prefix.is_empty() && !property.name.begins_with(p_prefix)) {
+			continue;
+		}
+		_add_completion_option(r_options, r_seen, property.name, EditorLanguage::CompletionKind::MEMBER_VARIABLE);
+	}
+	List<MethodInfo> methods;
+	ClassDB::get_method_list(StringName(p_class), &methods);
+	for (const MethodInfo &method : methods) {
+		if (!p_prefix.is_empty() && !method.name.begins_with(p_prefix)) {
+			continue;
+		}
+		_add_completion_option(r_options, r_seen, method.name, EditorLanguage::CompletionKind::FUNCTION);
+	}
+	List<MethodInfo> signals;
+	ClassDB::get_signal_list(StringName(p_class), &signals);
+	for (const MethodInfo &signal : signals) {
+		if (!p_prefix.is_empty() && !signal.name.begins_with(p_prefix)) {
+			continue;
+		}
+		_add_completion_option(r_options, r_seen, signal.name, EditorLanguage::CompletionKind::SIGNAL);
+	}
+}
+#endif
+
+#ifdef TOOLS_ENABLED
+Error LuauEditorLanguage::complete_code(const String &p_code, const String &p_path, Object *p_owner, List<EditorLanguage::CompletionOption> *r_options, bool &r_force, String &r_call_hint) {
+	if (!r_options) {
+		return ERR_INVALID_PARAMETER;
+	}
+	r_force = false;
+	r_call_hint = String();
+
+	const String sentinel = String::chr(0xFFFF);
+	int caret = p_code.find(sentinel);
+	String code = p_code;
+	if (caret >= 0) {
+		code = code.replace(sentinel, "");
+	} else {
+		caret = code.length();
+	}
+	caret = MIN(caret, code.length());
+	const int word_start = _completion_word_start(code, caret);
+	const String prefix = code.substr(word_start, caret - word_start);
+	int receiver_end = word_start - 1;
+	while (receiver_end >= 0 && code[receiver_end] == ' ') {
+		receiver_end--;
+	}
+	const bool member_context = receiver_end >= 0 && (code[receiver_end] == ':' || code[receiver_end] == '.');
+	String receiver;
+	if (member_context) {
+		int receiver_start = receiver_end;
+		while (receiver_start > 0 && _is_word_char(code[receiver_start - 1])) {
+			receiver_start--;
+		}
+		receiver = code.substr(receiver_start, receiver_end - receiver_start);
+	}
+
+	HashSet<String> seen;
+	if (member_context) {
+		String base = _extract_base_type(code);
+		if (base.is_empty() && p_owner) {
+			base = p_owner->get_class();
+		}
+		if (base.is_empty()) {
+			base = "Node";
+		}
+		_append_property_completions(base, prefix, r_options, seen);
+		if (receiver != "self" && receiver != "node" && p_owner) {
+			_append_property_completions(p_owner->get_class(), prefix, r_options, seen);
+		}
+		return OK;
+	}
+
+	if (luau_language) {
+		for (const String &keyword : luau_language->get_reserved_words()) {
+			if (prefix.is_empty() || keyword.begins_with(prefix)) {
+				_add_completion_option(r_options, seen, keyword, EditorLanguage::CompletionKind::KEYWORD);
+			}
+		}
+	}
+	static const char *globals[] = {
+		"self", "node", "print", "type", "typeof", "create_instance", "load", "get_singleton", "Vector2", "Vector3", "Color", "Rect2"
+	};
+	for (const char *global : globals) {
+		const String name = global;
+		if (prefix.is_empty() || name.begins_with(prefix)) {
+			const bool constructor = name == "Vector2" || name == "Vector3" || name == "Color" || name == "Rect2";
+			_add_completion_option(r_options, seen, name, constructor ? EditorLanguage::CompletionKind::CLASS : EditorLanguage::CompletionKind::FUNCTION);
+		}
+	}
+	_add_class_completions(prefix, r_options, seen);
+
+	List<String> functions;
+	_collect_editor_functions(code, &functions);
+	for (const String &function : functions) {
+		if (prefix.is_empty() || function.begins_with(prefix)) {
+			_add_completion_option(r_options, seen, function, EditorLanguage::CompletionKind::FUNCTION);
+		}
+	}
+	return OK;
+}
+
+Error LuauEditorLanguage::lookup_code(const String &p_code, const String &p_symbol, const String &p_path, Object *p_owner, LookupResult &r_result) {
+	if (p_symbol.is_empty()) {
+		return ERR_UNAVAILABLE;
+	}
+	if (ClassDB::class_exists(StringName(p_symbol))) {
+		r_result.type = LookupResult::Type::CLASS;
+		r_result.class_name = p_symbol;
+		return OK;
+	}
+	if (Variant::get_type_by_name(p_symbol) < Variant::VARIANT_MAX) {
+		r_result.type = LookupResult::Type::CLASS;
+		r_result.class_name = p_symbol;
+		return OK;
+	}
+	const int line = _find_editor_function(p_code, p_symbol);
+	if (line >= 0) {
+		r_result.type = LookupResult::Type::SCRIPT_LOCATION;
+		r_result.script_path = p_path;
+		r_result.location = line;
+		return OK;
+	}
+	static const char *globals[] = {
+		"print", "type", "typeof", "create_instance", "load", "get_singleton", "Vector2", "Vector3", "Color", "Rect2"
+	};
+	for (const char *global : globals) {
+		if (p_symbol == global) {
+			r_result.type = LookupResult::Type::CLASS_METHOD;
+			r_result.class_name = "@Luau";
+			r_result.class_member = p_symbol;
+			return OK;
+		}
+	}
+	return ERR_UNAVAILABLE;
+}
+
+Error LuauEditorLanguage::lookup_code_for_rename(const String &p_code, const String &p_symbol, const String &p_path, LookupResult &r_result) {
+	return lookup_code(p_code, p_symbol, p_path, nullptr, r_result);
+}
+
+int32_t LuauEditorLanguage::find_function(const String &p_function, const String &p_code) const {
+	return _find_editor_function(p_code, p_function);
+}
+
+void LuauEditorLanguage::format_code(String &r_code, uint32_t p_from_line, uint32_t p_to_line) const {
+}
+
+bool LuauEditorLanguage::validate(const String &p_code, const String &p_path, List<ScriptError> *r_errors, List<Warning> *r_warnings, List<String> *r_functions, HashSet<int> *r_safe_lines) const {
+	Luau::ParseResult result;
+	const bool ok = _parse_editor_source(p_code, result, r_errors, p_path);
+	if (r_functions && result.root) {
+		HashSet<String> seen;
+		LuauEditorFunctionCollector collector;
+		collector.functions = r_functions;
+		collector.seen = &seen;
+		result.root->visit(&collector);
+	}
+	return ok;
+}
+#endif
 
 Ref<Resource> ResourceFormatLoaderLuau::load(const String &p_path, const String &p_original_path, Error *r_error, bool p_use_sub_threads, float *r_progress, CacheMode p_cache_mode) {
 	Error err = OK;

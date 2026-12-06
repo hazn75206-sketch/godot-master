@@ -9,6 +9,16 @@
 #include "core/io/resource_saver.h"
 #ifdef TOOLS_ENABLED
 #include "core/object/editor_language.h"
+
+class LuauEditorLanguage : public EditorLanguage {
+public:
+	Error complete_code(const String &p_code, const String &p_path, Object *p_owner, List<EditorLanguage::CompletionOption> *r_options, bool &r_force, String &r_call_hint) override;
+	Error lookup_code(const String &p_code, const String &p_symbol, const String &p_path, Object *p_owner, LookupResult &r_result) override;
+	Error lookup_code_for_rename(const String &p_code, const String &p_symbol, const String &p_path, LookupResult &r_result) override;
+	int32_t find_function(const String &p_function, const String &p_code) const override;
+	void format_code(String &r_code, uint32_t p_from_line, uint32_t p_to_line) const override;
+	bool validate(const String &p_code, const String &p_path, List<ScriptError> *r_errors, List<Warning> *r_warnings, List<String> *r_functions, HashSet<int> *r_safe_lines) const override;
+};
 #endif
 #include "luau_vm.h"
 
@@ -101,7 +111,7 @@ public:
 
 class LuauLanguage : public ScriptLanguage {
 #ifdef TOOLS_ENABLED
-	EditorLanguage editor_language;
+	LuauEditorLanguage editor_language;
 #endif
 	String last_error;
 
