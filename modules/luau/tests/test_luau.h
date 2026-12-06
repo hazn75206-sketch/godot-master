@@ -90,9 +90,15 @@ TEST_CASE("[Luau] VM exposes property get/set and method calls") {
         Ref<LuauVM> vm;
         vm.instantiate();
         vm->bind_node(node);
-        CHECK(vm->execute_source("self:set('rotation', 1.5); assert(math.abs(self:get('rotation') - 1.5) < 0.001); assert(self:call('get_name') == 'LuauNode')") == OK);
+        CHECK(vm->execute_source("self:set('rotation', 1.5); assert(math.abs(self:get('rotation') - 1.5) < 0.001); assert(self:call('get_name') == 'LuauNode'); self:set('position', Vector2(10, 20)); local p = self:get('position'); assert(p.x == 10 and p.y == 20)") == OK);
     }
     memdelete(node);
+}
+
+TEST_CASE("[Luau] VM exposes generic object helpers and constructors") {
+    Ref<LuauVM> vm;
+    vm.instantiate();
+    CHECK(vm->execute_source("local n = create_instance('Node2D'); assert(n ~= nil); assert(n:get_class() == 'Node2D'); assert(n:is_class('Node2D')); assert(n:is_valid()); n:call('free'); local v = Vector3(1, 2, 3); assert(v.z == 3)") == OK);
 }
 
 TEST_CASE("[Luau] VM connects Luau callbacks to Godot signals") {

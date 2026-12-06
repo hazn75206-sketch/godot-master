@@ -15,6 +15,7 @@ class LuauVM : public RefCounted {
 
 	lua_State *state = nullptr;
 	String last_error;
+	Vector<Ref<RefCounted>> retained_objects;
 
 	Error _call_function(const String &p_function_name, bool p_has_number_argument, double p_number_argument);
 
@@ -32,5 +33,6 @@ public:
 	Error call_function_with_args(const String &p_function_name, const Vector<Variant> &p_args, Variant *r_ret = nullptr);
 	Error call_function_with_number(const String &p_function_name, double p_argument);
 	String get_last_error() const;
+	void retain_object(Object *p_object);
 	void reset();
 };
