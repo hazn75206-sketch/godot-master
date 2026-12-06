@@ -140,7 +140,7 @@ void LuauScript::_rebuild_metadata() {
 				name = name.substr(0, cut);
 			}
 			if (!name.is_empty()) {
-				properties.push_back(PropertyInfo(name, Variant::NIL));
+				properties.push_back(PropertyInfo(Variant::NIL, name));
 			}
 		} else if (line.begins_with("signal ")) {
 			String name = line.substr(7).strip_edges();

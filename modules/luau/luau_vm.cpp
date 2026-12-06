@@ -14,6 +14,7 @@
 #include "core/string/ustring.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "scene/3d/node_3d.h"
 
 #include "lua.h"
@@ -932,7 +933,7 @@ void LuauVM::bind_autoloads() {
 	if (!settings) {
 		return;
 	}
-	const HashMap<StringName, ProjectSettings::AutoloadInfo> autoloads = settings->get_autoload_list();
+	const HashMap<StringName, ProjectSettings::AutoloadInfo> &autoloads = settings->get_autoload_list();
 	lua_setreadonly(state, LUA_GLOBALSINDEX, false);
 	for (const KeyValue<StringName, ProjectSettings::AutoloadInfo> &entry : autoloads) {
 		Node *node = tree->get_root()->get_node_or_null(NodePath(entry.key));
