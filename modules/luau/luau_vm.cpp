@@ -7,6 +7,7 @@
 #include "core/object/class_db.h"
 #include "core/string/ustring.h"
 #include "scene/main/node.h"
+#include "scene/3d/node_3d.h"
 
 #include "lua.h"
 #include "lualib.h"
@@ -58,6 +59,30 @@ static int _luau_node_get_child_count(lua_State *p_state) {
 	return 1;
 }
 
+
+static int _luau_node3d_rotate_y(lua_State *p_state) {
+	Node3D *node = Object::cast_to<Node3D>(_get_bound_node(p_state));
+	if (node) node->rotate_y((real_t)lua_tonumber(p_state, 2));
+	return 0;
+}
+
+static int _luau_node3d_set_position(lua_State *p_state) {
+	Node3D *node = Object::cast_to<Node3D>(_get_bound_node(p_state));
+	if (node) node->set_position(Vector3((real_t)lua_tonumber(p_state, 2), (real_t)lua_tonumber(p_state, 3), (real_t)lua_tonumber(p_state, 4)));
+	return 0;
+}
+
+static int _luau_node3d_get_position(lua_State *p_state) {
+	Node3D *node = Object::cast_to<Node3D>(_get_bound_node(p_state));
+	if (!node) { lua_pushnil(p_state); return 1; }
+	Vector3 position = node->get_position();
+	lua_newtable(p_state);
+	lua_pushnumber(p_state, position.x); lua_setfield(p_state, -2, "x");
+	lua_pushnumber(p_state, position.y); lua_setfield(p_state, -2, "y");
+	lua_pushnumber(p_state, position.z); lua_setfield(p_state, -2, "z");
+	return 1;
+}
+
 void LuauVM::bind_node(Node *p_node) {
 	if (!state || !p_node) return;
 	lua_newtable(state);
@@ -69,6 +94,9 @@ void LuauVM::bind_node(Node *p_node) {
 		{ "set_process", _luau_node_set_process },
 		{ "set_physics_process", _luau_node_set_physics_process },
 		{ "get_child_count", _luau_node_get_child_count },
+		{ "rotate_y", _luau_node3d_rotate_y },
+		{ "set_position", _luau_node3d_set_position },
+		{ "get_position", _luau_node3d_get_position },
 	};
 	for (const Binding &binding : bindings) {
 		lua_pushlightuserdata(state, p_node);
