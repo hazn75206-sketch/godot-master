@@ -312,12 +312,18 @@ static void _append_editor_parse_error(List<EditorLanguage::ScriptError> *r_erro
 	r_errors->push_back(error);
 }
 
-static bool _parse_editor_source(const String &p_source, Luau::ParseResult &r_result, List<EditorLanguage::ScriptError> *r_errors, const String &p_path) {
-	CharString source_utf8 = p_source.utf8();
+struct LuauEditorParse {
 	Luau::Allocator allocator;
-	Luau::AstNameTable names(allocator);
+	Luau::AstNameTable names;
+	Luau::ParseResult result;
+
+	LuauEditorParse() : names(allocator) {}
+};
+
+static bool _parse_editor_source(const String &p_source, LuauEditorParse &p_parse, List<EditorLanguage::ScriptError> *r_errors, const String &p_path) {
+	CharString source_utf8 = p_source.utf8();
 	try {
-		r_result = Luau::Parser::parse(source_utf8.get_data(), source_utf8.length(), names, allocator);
+		p_parse.result = Luau::Parser::parse(source_utf8.get_data(), source_utf8.length(), p_parse.names, p_parse.allocator);
 	} catch (const Luau::ParseErrors &p_errors) {
 		for (const Luau::ParseError &error : p_errors.getErrors()) {
 			_append_editor_parse_error(r_errors, error, p_path);
@@ -327,10 +333,10 @@ static bool _parse_editor_source(const String &p_source, Luau::ParseResult &r_re
 		_append_editor_parse_error(r_errors, p_error, p_path);
 		return false;
 	}
-	for (const Luau::ParseError &error : r_result.errors) {
+	for (const Luau::ParseError &error : p_parse.result.errors) {
 		_append_editor_parse_error(r_errors, error, p_path);
 	}
-	return r_result.errors.empty() && r_result.root != nullptr;
+	return p_parse.result.errors.empty() && p_parse.result.root != nullptr;
 }
 
 class LuauEditorFunctionCollector : public Luau::AstVisitor {
@@ -380,27 +386,27 @@ static void _collect_editor_functions(const String &p_source, List<String> *r_fu
 	if (!r_functions) {
 		return;
 	}
-	Luau::ParseResult result;
-	_parse_editor_source(p_source, result, nullptr, String());
-	if (!result.root) {
+	LuauEditorParse parse;
+	_parse_editor_source(p_source, parse, nullptr, String());
+	if (!parse.result.root) {
 		return;
 	}
 	HashSet<String> seen;
 	LuauEditorFunctionCollector collector;
 	collector.functions = r_functions;
 	collector.seen = &seen;
-	result.root->visit(&collector);
+	parse.result.root->visit(&collector);
 }
 
 static int _find_editor_function(const String &p_source, const String &p_function) {
-	Luau::ParseResult result;
-	_parse_editor_source(p_source, result, nullptr, String());
-	if (!result.root) {
+	LuauEditorParse parse;
+	_parse_editor_source(p_source, parse, nullptr, String());
+	if (!parse.result.root) {
 		return -1;
 	}
 	LuauEditorFunctionCollector collector;
 	collector.target = p_function;
-	result.root->visit(&collector);
+	parse.result.root->visit(&collector);
 	return collector.target_line;
 }
 
@@ -591,14 +597,14 @@ void LuauEditorLanguage::format_code(String &r_code, uint32_t p_from_line, uint3
 }
 
 bool LuauEditorLanguage::validate(const String &p_code, const String &p_path, List<ScriptError> *r_errors, List<Warning> *r_warnings, List<String> *r_functions, HashSet<int> *r_safe_lines) const {
-	Luau::ParseResult result;
-	const bool ok = _parse_editor_source(p_code, result, r_errors, p_path);
-	if (r_functions && result.root) {
+	LuauEditorParse parse;
+	const bool ok = _parse_editor_source(p_code, parse, r_errors, p_path);
+	if (r_functions && parse.result.root) {
 		HashSet<String> seen;
 		LuauEditorFunctionCollector collector;
 		collector.functions = r_functions;
 		collector.seen = &seen;
-		result.root->visit(&collector);
+		parse.result.root->visit(&collector);
 	}
 	return ok;
 }
