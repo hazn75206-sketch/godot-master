@@ -8,28 +8,118 @@
 #include "core/object/class_db.h"
 #include "scene/main/node.h"
 
+#include "Luau/Allocator.h"
+#include "Luau/Ast.h"
+#include "Luau/Lexer.h"
+#include "Luau/Parser.h"
+
 #ifdef TOOLS_ENABLED
 #include "core/object/editor_language.h"
 #endif
 
 LuauLanguage *luau_language = nullptr;
 
+static String _ast_name_to_string(const Luau::AstName &p_name) {
+	return p_name.value ? String::utf8(p_name.value) : String();
+}
+
+static void _append_unique_method(Vector<MethodInfo> &r_methods, const StringName &p_name) {
+	if (p_name.is_empty()) {
+		return;
+	}
+	for (const MethodInfo &method : r_methods) {
+		if (method.name == String(p_name)) {
+			return;
+		}
+	}
+	r_methods.push_back(MethodInfo(String(p_name)));
+}
+
+class LuauMethodCollector : public Luau::AstVisitor {
+public:
+	Vector<MethodInfo> methods;
+
+	bool visit(Luau::AstStatFunction *p_node) override {
+		if (!p_node || !p_node->name) {
+			return true;
+		}
+		if (Luau::AstExprGlobal *global = p_node->name->as<Luau::AstExprGlobal>()) {
+			_append_unique_method(methods, StringName(_ast_name_to_string(global->name)));
+		} else if (Luau::AstExprIndexName *index = p_node->name->as<Luau::AstExprIndexName>()) {
+			_append_unique_method(methods, StringName(_ast_name_to_string(index->index)));
+		}
+		return true;
+	}
+
+	bool visit(Luau::AstStatLocalFunction *p_node) override {
+		if (p_node && p_node->name) {
+			_append_unique_method(methods, StringName(_ast_name_to_string(p_node->name->name)));
+		}
+		return true;
+	}
+};
+
+static StringName _extract_base_type(const String &p_source) {
+	const int line_count = p_source.get_slice_count("\n");
+	for (int i = 0; i < line_count; i++) {
+		const String line = p_source.get_slice("\n", i).strip_edges();
+		if (line.begins_with("--!base ")) {
+			const String base = line.substr(8).strip_edges();
+			if (!base.is_empty()) {
+				return StringName(base);
+			}
+		}
+	}
+	return StringName();
+}
+
+void LuauScript::_rebuild_methods() {
+	methods.clear();
+	if (source_code.is_empty()) {
+		return;
+	}
+	CharString source_utf8 = source_code.utf8();
+	Luau::Allocator allocator;
+	Luau::AstNameTable names(allocator);
+	Luau::ParseResult result = Luau::Parser::parse(source_utf8.get_data(), source_utf8.length(), names, allocator);
+	if (!result.errors.empty() || !result.root) {
+		return;
+	}
+	LuauMethodCollector collector;
+	result.root->visit(&collector);
+	methods = collector.methods;
+}
+
 void LuauScript::_bind_methods() {
 	// Script already binds source_code, get_source_code(), set_source_code(), and reload().
 	// Rebinding inherited members causes duplicate ClassDB registration errors.
 }
 
+void LuauScript::set_source_code(const String &p_code) {
+	source_code = p_code;
+	valid = false;
+	compile_error = String();
+	const StringName annotated_base = _extract_base_type(p_code);
+	if (!annotated_base.is_empty()) {
+		base_type = annotated_base;
+	}
+	_rebuild_methods();
+}
+
 Error LuauScript::reload(bool p_keep_state) {
+	_rebuild_methods();
 	Ref<LuauVM> validator;
 	validator.instantiate();
 	if (validator.is_null()) {
 		valid = false;
+		compile_error = "Unable to create Luau validator.";
 		return ERR_CANT_CREATE;
 	}
 	Error err = validator->validate_source(source_code);
 	valid = err == OK;
+	compile_error = valid ? String() : validator->get_last_error();
 	if (!valid) {
-		ERR_PRINT(vformat("Luau compile error in %s: %s", script_path, validator->get_last_error()));
+		ERR_PRINT(vformat("Luau compile error in %s: %s", script_path, compile_error));
 	}
 	return err;
 }
@@ -52,27 +142,27 @@ ScriptLanguage *LuauScript::get_language() const {
 }
 
 void LuauScript::get_script_method_list(List<MethodInfo> *r_list) const {
-	for (int i = 0; i < source_code.get_slice_count("\n"); i++) {
-		String line = source_code.get_slice("\n", i).strip_edges();
-		if (!line.begins_with("function ")) {
-			continue;
-		}
-		String signature = line.substr(9).get_slice("(", 0).strip_edges();
-		signature = signature.get_slice(":", signature.get_slice_count(":") - 1).strip_edges();
-		if (!signature.is_empty()) {
-			r_list->push_back(MethodInfo(StringName(signature)));
-		}
+	for (const MethodInfo &method : methods) {
+		r_list->push_back(method);
 	}
 }
 
 bool LuauScript::has_method(const StringName &p_method) const {
-	const String source = source_code;
-	const String name = String(p_method);
-	return source.contains("function " + name) || source.contains("function self:" + name) || source.contains("function script:" + name);
+	for (const MethodInfo &method : methods) {
+		if (method.name == String(p_method)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 MethodInfo LuauScript::get_method_info(const StringName &p_method) const {
-	return MethodInfo(p_method);
+	for (const MethodInfo &method : methods) {
+		if (method.name == String(p_method)) {
+			return method;
+		}
+	}
+	return MethodInfo(String(p_method));
 }
 
 LuauScriptInstance::LuauScriptInstance(Object *p_owner, const Ref<LuauScript> &p_script) {
@@ -81,7 +171,7 @@ LuauScriptInstance::LuauScriptInstance(Object *p_owner, const Ref<LuauScript> &p
 	vm.instantiate();
 	if (vm.is_valid()) {
 		vm->bind_node(Object::cast_to<Node>(owner));
-		Error err = vm->execute_source(script->get_source_code());
+		Error err = vm->execute_source(script->get_source_code(), script->get_script_path());
 		if (err != OK) {
 			ERR_PRINT(vformat("Luau runtime error in %s: %s", script->get_script_path(), vm->get_last_error()));
 		}
@@ -94,17 +184,15 @@ LuauScriptInstance::~LuauScriptInstance() {
 	}
 }
 
-Error LuauScriptInstance::_call(const StringName &p_method, const Variant **p_args, int p_argcount) {
+Error LuauScriptInstance::_call(const StringName &p_method, const Variant **p_args, int p_argcount, Variant *r_ret) {
 	if (vm.is_null()) {
 		return ERR_UNAVAILABLE;
 	}
-	if (p_argcount == 0) {
-		return vm->call_function(String(p_method));
+	Vector<Variant> args;
+	for (int i = 0; i < p_argcount; i++) {
+		args.push_back(*p_args[i]);
 	}
-	if (p_argcount == 1 && p_args[0]->get_type() == Variant::FLOAT) {
-		return vm->call_function_with_number(String(p_method), (double)*p_args[0]);
-	}
-	return ERR_INVALID_PARAMETER;
+	return vm->call_function_with_args(String(p_method), args, r_ret);
 }
 
 void LuauScriptInstance::get_method_list(List<MethodInfo> *r_list) const {
@@ -118,10 +206,11 @@ bool LuauScriptInstance::has_method(const StringName &p_method) const {
 }
 
 Variant LuauScriptInstance::callp(const StringName &p_method, const Variant **p_args, int p_argcount, Callable::CallError &r_error) {
-	Error err = _call(p_method, p_args, p_argcount);
+	Variant ret;
+	Error err = _call(p_method, p_args, p_argcount, &ret);
 	if (err == OK) {
 		r_error.error = Callable::CallError::CALL_OK;
-		return Variant();
+		return ret;
 	}
 	r_error.error = Callable::CallError::CALL_ERROR_INVALID_METHOD;
 	return Variant();
@@ -181,7 +270,11 @@ Ref<Script> LuauLanguage::make_template(const String &p_template, const String &
 	if (source.is_empty()) {
 		source = "--!strict\n\nfunction _ready()\n\tprint(\"Luau script ready\")\nend\n\nfunction _process(delta: number)\nend\n";
 	}
+	if (!p_base_class_name.is_empty() && p_base_class_name != "Node" && !source.begins_with("--!base ")) {
+		source = "--!base " + p_base_class_name + "\n" + source;
+	}
 	script->set_source_code(source);
+	script->set_base_type(p_base_class_name);
 	script->reload();
 	return script;
 }
@@ -192,7 +285,7 @@ String LuauLanguage::make_function(const String &p_class, const String &p_name, 
 		if (i > 0) args += ", ";
 		args += p_args[i];
 	}
-	return "function " + p_name + "(" + args + ")\\n\\t\\nend\\n";
+	return "function " + p_name + "(" + args + ")\n\t\nend\n";
 }
 
 Ref<Resource> ResourceFormatLoaderLuau::load(const String &p_path, const String &p_original_path, Error *r_error, bool p_use_sub_threads, float *r_progress, CacheMode p_cache_mode) {

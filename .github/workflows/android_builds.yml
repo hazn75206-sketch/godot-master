@@ -140,7 +140,7 @@ jobs:
           path: bin/android_editor_builds/
 
   build-android-templates:
-    if: ${{ inputs.build_android_templates }}
+    if: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.build_android_templates) }}
     runs-on: ubuntu-26.04
     name: Android export templates (arm64)
     timeout-minutes: 120
@@ -258,3 +258,24 @@ jobs:
         with:
           name: android-templates
           path: bin/custom_android_export_templates.zip
+
+  luau-unit-tests:
+    runs-on: ubuntu-26.04
+    name: Luau unit tests (linuxbsd x86_64)
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup Python and SCons
+        uses: ./.github/actions/godot-deps
+
+      - name: Build editor with tests
+        run: |
+          scons platform=linuxbsd target=editor tests=yes -j4
+
+      - name: Run Luau tests
+        run: |
+          ./bin/godot.linuxbsd.editor.x86_64 --headless --test --test-case="*Luau*"

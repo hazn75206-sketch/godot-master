@@ -13,6 +13,7 @@
 #include "lualib.h"
 #include "luacode.h"
 
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -20,6 +21,68 @@
 static Node *_get_bound_node(lua_State *p_state) {
 	return static_cast<Node *>(lua_touserdata(p_state, lua_upvalueindex(1)));
 }
+
+static void _push_variant(lua_State *p_state, const Variant &p_value);
+static Variant _pop_variant(lua_State *p_state, int p_index);
+
+static int _luau_node_get(lua_State *p_state) {
+	Node *node = _get_bound_node(p_state);
+	if (!node) {
+		lua_pushnil(p_state);
+		return 1;
+	}
+	const char *property = lua_tostring(p_state, 2);
+	if (!property) {
+		lua_pushnil(p_state);
+		return 1;
+	}
+	bool valid = false;
+	Variant value = node->get(StringName(property), &valid);
+	if (!valid) {
+		lua_pushnil(p_state);
+		return 1;
+	}
+	_push_variant(p_state, value);
+	return 1;
+}
+
+static int _luau_node_set(lua_State *p_state) {
+	Node *node = _get_bound_node(p_state);
+	const char *property = lua_tostring(p_state, 2);
+	if (!node || !property) {
+		return 0;
+	}
+	bool valid = false;
+	node->set(StringName(property), _pop_variant(p_state, 3), &valid);
+	return 0;
+}
+
+static int _luau_node_call(lua_State *p_state) {
+	Node *node = _get_bound_node(p_state);
+	const char *method = lua_tostring(p_state, 2);
+	if (!node || !method) {
+		lua_pushnil(p_state);
+		return 1;
+	}
+	const int argument_count = lua_gettop(p_state) - 2;
+	Vector<Variant> arguments;
+	Vector<const Variant *> argument_pointers;
+	arguments.resize(argument_count);
+	argument_pointers.resize(argument_count);
+	for (int i = 0; i < argument_count; i++) {
+		arguments.write[i] = _pop_variant(p_state, i + 3);
+		argument_pointers.write[i] = &arguments[i];
+	}
+	Callable::CallError error;
+	Variant result = node->callp(StringName(method), argument_pointers.ptrw(), argument_count, error);
+	if (error.error != Callable::CallError::CALL_OK) {
+		lua_pushnil(p_state);
+		return 1;
+	}
+	_push_variant(p_state, result);
+	return 1;
+}
+
 
 static int _luau_node_get_name(lua_State *p_state) {
 	Node *node = _get_bound_node(p_state);
@@ -83,6 +146,171 @@ static int _luau_node3d_get_position(lua_State *p_state) {
 	return 1;
 }
 
+static void _push_variant(lua_State *p_state, const Variant &p_value) {
+	switch (p_value.get_type()) {
+		case Variant::NIL:
+			lua_pushnil(p_state);
+			break;
+		case Variant::BOOL:
+			lua_pushboolean(p_state, p_value.operator bool());
+			break;
+		case Variant::INT:
+			lua_pushnumber(p_state, double(p_value.operator int64_t()));
+			break;
+		case Variant::FLOAT:
+			lua_pushnumber(p_state, p_value.operator double());
+			break;
+		case Variant::STRING:
+		case Variant::STRING_NAME:
+		case Variant::NODE_PATH: {
+			CharString text = String(p_value).utf8();
+			lua_pushlstring(p_state, text.get_data(), text.length());
+		} break;
+		case Variant::VECTOR2: {
+			Vector2 value = p_value;
+			lua_createtable(p_state, 0, 2);
+			lua_pushnumber(p_state, value.x);
+			lua_setfield(p_state, -2, "x");
+			lua_pushnumber(p_state, value.y);
+			lua_setfield(p_state, -2, "y");
+		} break;
+		case Variant::VECTOR3: {
+			Vector3 value = p_value;
+			lua_createtable(p_state, 0, 3);
+			lua_pushnumber(p_state, value.x);
+			lua_setfield(p_state, -2, "x");
+			lua_pushnumber(p_state, value.y);
+			lua_setfield(p_state, -2, "y");
+			lua_pushnumber(p_state, value.z);
+			lua_setfield(p_state, -2, "z");
+		} break;
+		case Variant::COLOR: {
+			Color value = p_value;
+			lua_createtable(p_state, 0, 4);
+			lua_pushnumber(p_state, value.r);
+			lua_setfield(p_state, -2, "r");
+			lua_pushnumber(p_state, value.g);
+			lua_setfield(p_state, -2, "g");
+			lua_pushnumber(p_state, value.b);
+			lua_setfield(p_state, -2, "b");
+			lua_pushnumber(p_state, value.a);
+			lua_setfield(p_state, -2, "a");
+		} break;
+		case Variant::RECT2: {
+			Rect2 value = p_value;
+			lua_createtable(p_state, 0, 4);
+			lua_pushnumber(p_state, value.position.x);
+			lua_setfield(p_state, -2, "x");
+			lua_pushnumber(p_state, value.position.y);
+			lua_setfield(p_state, -2, "y");
+			lua_pushnumber(p_state, value.size.x);
+			lua_setfield(p_state, -2, "w");
+			lua_pushnumber(p_state, value.size.y);
+			lua_setfield(p_state, -2, "h");
+		} break;
+		case Variant::ARRAY: {
+			Array value = p_value;
+			lua_createtable(p_state, value.size(), 0);
+			for (int i = 0; i < value.size(); i++) {
+				_push_variant(p_state, value[i]);
+				lua_rawseti(p_state, -2, i + 1);
+			}
+		} break;
+		case Variant::DICTIONARY: {
+			Dictionary value = p_value;
+			Array keys = value.keys();
+			lua_createtable(p_state, 0, keys.size());
+			for (int i = 0; i < keys.size(); i++) {
+				_push_variant(p_state, keys[i]);
+				_push_variant(p_state, value[keys[i]]);
+				lua_settable(p_state, -3);
+			}
+		} break;
+		default:
+			lua_pushnil(p_state);
+			break;
+	}
+}
+
+static Variant _pop_variant(lua_State *p_state, int p_index) {
+	switch (lua_type(p_state, p_index)) {
+		case LUA_TNIL:
+			return Variant();
+		case LUA_TBOOLEAN:
+			return Variant(lua_toboolean(p_state, p_index) != 0);
+		case LUA_TNUMBER:
+			return Variant(lua_tonumber(p_state, p_index));
+		case LUA_TSTRING: {
+			size_t length = 0;
+			const char *text = lua_tolstring(p_state, p_index, &length);
+			return String::utf8(text, length);
+		}
+		case LUA_TTABLE: {
+			const int table_index = p_index > 0 ? p_index : lua_gettop(p_state) + p_index + 1;
+			const size_t array_size = lua_objlen(p_state, table_index);
+			bool is_array = true;
+			int count = 0;
+			lua_pushnil(p_state);
+			while (lua_next(p_state, table_index) != 0) {
+				count++;
+				if (!lua_isnumber(p_state, -2)) {
+					is_array = false;
+				} else {
+					const double key = lua_tonumber(p_state, -2);
+					if (key < 1 || key > double(array_size) || std::floor(key) != key) {
+						is_array = false;
+					}
+				}
+				lua_pop(p_state, 1);
+			}
+			if (is_array && count == int(array_size)) {
+				Array array;
+				for (size_t i = 1; i <= array_size; i++) {
+					lua_rawgeti(p_state, table_index, int(i));
+					array.push_back(_pop_variant(p_state, -1));
+					lua_pop(p_state, 1);
+				}
+				return array;
+			}
+			Dictionary dictionary;
+			lua_pushnil(p_state);
+			while (lua_next(p_state, table_index) != 0) {
+				Variant key = _pop_variant(p_state, -2);
+				Variant value = _pop_variant(p_state, -1);
+				dictionary[key] = value;
+				lua_pop(p_state, 1);
+			}
+			return dictionary;
+		}
+		default:
+			return Variant();
+	}
+}
+
+static void _open_safe_libs(lua_State *p_state) {
+	struct Library {
+		const char *name;
+		lua_CFunction open;
+	};
+	static const Library libraries[] = {
+		{ "", luaopen_base },
+		{ LUA_COLIBNAME, luaopen_coroutine },
+		{ LUA_TABLIBNAME, luaopen_table },
+		{ LUA_STRLIBNAME, luaopen_string },
+		{ LUA_MATHLIBNAME, luaopen_math },
+		{ LUA_UTF8LIBNAME, luaopen_utf8 },
+		{ LUA_BITLIBNAME, luaopen_bit32 },
+		{ LUA_BUFFERLIBNAME, luaopen_buffer },
+		{ LUA_VECLIBNAME, luaopen_vector },
+	};
+	for (const Library &library : libraries) {
+		lua_pushcfunction(p_state, library.open, nullptr);
+		lua_pushstring(p_state, library.name);
+		lua_call(p_state, 1, 0);
+	}
+	luaL_sandbox(p_state);
+}
+
 void LuauVM::bind_node(Node *p_node) {
 	if (!state || !p_node) return;
 	lua_newtable(state);
@@ -94,6 +322,9 @@ void LuauVM::bind_node(Node *p_node) {
 		{ "set_process", _luau_node_set_process },
 		{ "set_physics_process", _luau_node_set_physics_process },
 		{ "get_child_count", _luau_node_get_child_count },
+		{ "get", _luau_node_get },
+		{ "set", _luau_node_set },
+		{ "call", _luau_node_call },
 		{ "rotate_y", _luau_node3d_rotate_y },
 		{ "set_position", _luau_node3d_set_position },
 		{ "get_position", _luau_node3d_get_position },
@@ -115,7 +346,7 @@ void LuauVM::bind_node(Node *p_node) {
 LuauVM::LuauVM() {
 	state = luaL_newstate();
 	if (state) {
-		luaL_openlibs(state);
+		_open_safe_libs(state);
 	} else {
 		last_error = "Unable to create Luau VM state.";
 	}
@@ -127,7 +358,7 @@ LuauVM::~LuauVM() {
 
 void LuauVM::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("validate_source", "source"), &LuauVM::validate_source);
-	ClassDB::bind_method(D_METHOD("execute_source", "source"), &LuauVM::execute_source);
+	ClassDB::bind_method(D_METHOD("execute_source", "source", "chunk_name"), &LuauVM::execute_source, DEFVAL("godot_chunk"));
 	ClassDB::bind_method(D_METHOD("call_function", "function_name"), &LuauVM::call_function);
 	ClassDB::bind_method(D_METHOD("call_function_with_number", "function_name", "argument"), &LuauVM::call_function_with_number);
 	ClassDB::bind_method(D_METHOD("get_last_error"), &LuauVM::get_last_error);
@@ -153,7 +384,7 @@ Error LuauVM::validate_source(const String &p_source) {
 	return OK;
 }
 
-Error LuauVM::execute_source(const String &p_source) {
+Error LuauVM::execute_source(const String &p_source, const String &p_chunk_name) {
 	last_error = String();
 	if (!state) {
 		last_error = "Luau VM is not initialized.";
@@ -167,7 +398,8 @@ Error LuauVM::execute_source(const String &p_source) {
 		last_error = "Luau compiler returned empty bytecode.";
 		return ERR_COMPILATION_FAILED;
 	}
-	const int load_result = luau_load(state, "godot_chunk", bytecode, bytecode_size, 0);
+	CharString chunk_name = p_chunk_name.utf8();
+	const int load_result = luau_load(state, chunk_name.get_data(), bytecode, bytecode_size, 0);
 	free(bytecode);
 	if (load_result != 0) {
 		size_t error_length = 0;
@@ -220,8 +452,42 @@ Error LuauVM::call_function(const String &p_function_name) {
 	return _call_function(p_function_name, false, 0.0);
 }
 
+Error LuauVM::call_function_with_args(const String &p_function_name, const Vector<Variant> &p_args, Variant *r_ret) {
+	last_error = String();
+	if (!state) {
+		last_error = "Luau VM is not initialized.";
+		return ERR_UNAVAILABLE;
+	}
+	CharString function_name = p_function_name.utf8();
+	lua_getglobal(state, function_name.get_data());
+	if (!lua_isfunction(state, -1)) {
+		lua_pop(state, 1);
+		last_error = vformat("Luau callback '%s' was not found or is not a function.", p_function_name);
+		return ERR_DOES_NOT_EXIST;
+	}
+	for (const Variant &argument : p_args) {
+		_push_variant(state, argument);
+	}
+	const int return_count = r_ret ? 1 : 0;
+	const int call_result = lua_pcall(state, int(p_args.size()), return_count, 0);
+	if (call_result != 0) {
+		size_t error_length = 0;
+		const char *error_text = lua_tolstring(state, -1, &error_length);
+		last_error = error_text ? String::utf8(error_text, error_length) : String("Luau callback runtime error.");
+		lua_pop(state, 1);
+		return ERR_SCRIPT_FAILED;
+	}
+	if (r_ret) {
+		*r_ret = _pop_variant(state, -1);
+		lua_pop(state, 1);
+	}
+	return OK;
+}
+
 Error LuauVM::call_function_with_number(const String &p_function_name, double p_argument) {
-	return _call_function(p_function_name, true, p_argument);
+	Vector<Variant> args;
+	args.push_back(p_argument);
+	return call_function_with_args(p_function_name, args);
 }
 
 String LuauVM::get_last_error() const {

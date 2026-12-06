@@ -20,7 +20,12 @@ class LuauScript : public Script {
 
 	String source_code;
 	String script_path;
+	StringName base_type = "Node";
+	String compile_error;
+	Vector<MethodInfo> methods;
 	bool valid = false;
+
+	void _rebuild_methods();
 
 protected:
 	static void _bind_methods();
@@ -30,11 +35,11 @@ public:
 	Ref<Script> get_base_script() const override { return Ref<Script>(); }
 	StringName get_global_name() const override { return StringName(); }
 	bool inherits_script(const Ref<Script> &p_script) const override { return p_script == this; }
-	StringName get_instance_base_type() const override { return "Node"; }
+	StringName get_instance_base_type() const override { return base_type; }
 	ScriptInstance *instance_create(Object *p_this) override;
 	bool has_source_code() const override { return true; }
 	String get_source_code() const override { return source_code; }
-	void set_source_code(const String &p_code) override { source_code = p_code; valid = false; }
+	void set_source_code(const String &p_code) override;
 	Error reload(bool p_keep_state = false) override;
 	bool is_tool() const override { return false; }
 	bool is_script_valid() const override { return valid; }
@@ -50,6 +55,9 @@ public:
 	const Variant get_rpc_config() const override { return Dictionary(); }
 	String get_script_path() const { return script_path; }
 	void set_script_path(const String &p_path) { script_path = p_path; }
+	StringName get_base_type() const { return base_type; }
+	void set_base_type(const StringName &p_type) { base_type = p_type.is_empty() ? StringName("Node") : p_type; }
+	String get_compile_error() const { return compile_error; }
 
 #ifdef TOOLS_ENABLED
 	StringName get_doc_class_name() const override { return StringName(); }
@@ -65,7 +73,7 @@ class LuauScriptInstance : public ScriptInstance {
 	Ref<LuauScript> script;
 	Ref<LuauVM> vm;
 
-	Error _call(const StringName &p_method, const Variant **p_args = nullptr, int p_argcount = 0);
+	Error _call(const StringName &p_method, const Variant **p_args = nullptr, int p_argcount = 0, Variant *r_ret = nullptr);
 
 public:
 	Object *get_owner() override { return owner; }

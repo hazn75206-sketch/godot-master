@@ -27,8 +27,9 @@ public:
 
 	void bind_node(Node *p_node);
 	Error validate_source(const String &p_source);
-	Error execute_source(const String &p_source);
+	Error execute_source(const String &p_source, const String &p_chunk_name = "godot_chunk");
 	Error call_function(const String &p_function_name);
+	Error call_function_with_args(const String &p_function_name, const Vector<Variant> &p_args, Variant *r_ret = nullptr);
 	Error call_function_with_number(const String &p_function_name, double p_argument);
 	String get_last_error() const;
 	void reset();
