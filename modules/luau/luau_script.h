@@ -7,6 +7,7 @@
 #include "core/object/script_language.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/templates/hash_set.h"
 #ifdef TOOLS_ENABLED
 #include "core/object/editor_language.h"
 
@@ -33,9 +34,13 @@ class LuauScript : public Script {
 	StringName base_type = "Node";
 	String compile_error;
 	Vector<MethodInfo> methods;
+	Vector<PropertyInfo> properties;
+	HashSet<StringName> script_signals;
+	StringName global_name;
 	bool valid = false;
 
 	void _rebuild_methods();
+	void _rebuild_metadata();
 
 protected:
 	static void _bind_methods();
@@ -43,7 +48,7 @@ protected:
 public:
 	bool can_instantiate() const override { return valid; }
 	Ref<Script> get_base_script() const override { return Ref<Script>(); }
-	StringName get_global_name() const override { return StringName(); }
+	StringName get_global_name() const override { return global_name; }
 	bool inherits_script(const Ref<Script> &p_script) const override { return p_script == this; }
 	StringName get_instance_base_type() const override { return base_type; }
 	ScriptInstance *instance_create(Object *p_this) override;
@@ -55,13 +60,13 @@ public:
 	bool is_script_valid() const override { return valid; }
 	bool is_abstract() const override { return false; }
 	ScriptLanguage *get_language() const override;
-	bool has_script_signal(const StringName &p_signal) const override { return false; }
-	void get_script_signal_list(List<MethodInfo> *r_signals) const override {}
+	bool has_script_signal(const StringName &p_signal) const override;
+	void get_script_signal_list(List<MethodInfo> *r_signals) const override;
 	bool get_property_default_value(const StringName &p_property, Variant &r_value) const override { return false; }
 	void get_script_method_list(List<MethodInfo> *r_list) const override;
 	bool has_method(const StringName &p_method) const override;
 	MethodInfo get_method_info(const StringName &p_method) const override;
-	void get_script_property_list(List<PropertyInfo> *p_list) const override {}
+	void get_script_property_list(List<PropertyInfo> *p_list) const override;
 	const Variant get_rpc_config() const override { return Dictionary(); }
 	String get_script_path() const { return script_path; }
 	void set_script_path(const String &p_path) { script_path = p_path; }
@@ -87,13 +92,10 @@ class LuauScriptInstance : public ScriptInstance {
 
 public:
 	Object *get_owner() override { return owner; }
-	bool set(const StringName &p_name, const Variant &p_value) override { return false; }
-	bool get(const StringName &p_name, Variant &r_ret) const override { return false; }
-	void get_property_list(List<PropertyInfo> *r_properties) const override {}
-	Variant::Type get_property_type(const StringName &p_name, bool *r_is_valid = nullptr) const override {
-		if (r_is_valid) *r_is_valid = false;
-		return Variant::NIL;
-	}
+	bool set(const StringName &p_name, const Variant &p_value) override;
+	bool get(const StringName &p_name, Variant &r_ret) const override;
+	void get_property_list(List<PropertyInfo> *r_properties) const override;
+	Variant::Type get_property_type(const StringName &p_name, bool *r_is_valid = nullptr) const override;
 	void validate_property(PropertyInfo &p_property) const override {}
 	bool property_can_revert(const StringName &p_name) const override { return false; }
 	bool property_get_revert(const StringName &p_name, Variant &r_ret) const override { return false; }

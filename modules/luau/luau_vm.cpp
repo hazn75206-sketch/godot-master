@@ -5,6 +5,7 @@
 #include "luau_vm.h"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 #include "core/object/object.h"
@@ -32,6 +33,9 @@ struct LuauNodeRef {
 static void _push_variant(lua_State *p_state, const Variant &p_value, LuauVM *p_vm = nullptr);
 static Variant _pop_variant(lua_State *p_state, int p_index);
 static void _push_node_proxy(lua_State *p_state, Object *p_object, LuauVM *p_vm);
+static int _luau_proxy_index(lua_State *p_state);
+static int _luau_proxy_newindex(lua_State *p_state);
+static int _luau_proxy_method_call(lua_State *p_state);
 
 static Object *_get_bound_object(lua_State *p_state) {
 	LuauNodeRef *ref = static_cast<LuauNodeRef *>(lua_touserdata(p_state, lua_upvalueindex(1)));
@@ -50,6 +54,13 @@ static LuauVM *_get_bound_vm(lua_State *p_state) {
 }
 
 static Object *_object_from_proxy(lua_State *p_state, int p_index) {
+	if (lua_istable(p_state, p_index)) {
+		lua_getfield(p_state, p_index, "__object");
+		LuauNodeRef *ref = static_cast<LuauNodeRef *>(lua_touserdata(p_state, -1));
+		Object *object = ref ? ObjectDB::get_instance(ref->id) : nullptr;
+		lua_pop(p_state, 1);
+		return object;
+	}
 	LuauNodeRef *ref = static_cast<LuauNodeRef *>(lua_touserdata(p_state, p_index));
 	if (!ref) {
 		return nullptr;
@@ -419,6 +430,13 @@ static Variant _pop_variant(lua_State *p_state, int p_index) {
 		}
 		case LUA_TTABLE: {
 			const int table_index = p_index > 0 ? p_index : lua_gettop(p_state) + p_index + 1;
+			lua_getfield(p_state, table_index, "__object");
+			if (lua_isuserdata(p_state, -1)) {
+				Object *object = _object_from_proxy(p_state, -1);
+				lua_pop(p_state, 1);
+				return object ? Variant(object) : Variant();
+			}
+			lua_pop(p_state, 1);
 			lua_getfield(p_state, table_index, "__type");
 			if (lua_isstring(p_state, -1)) {
 				const String type = String::utf8(lua_tostring(p_state, -1));
@@ -579,6 +597,85 @@ public:
 	}
 };
 
+static int _luau_proxy_method_call(lua_State *p_state) {
+	LuauNodeRef *ref = static_cast<LuauNodeRef *>(lua_touserdata(p_state, lua_upvalueindex(1)));
+	Object *object = ref ? ObjectDB::get_instance(ref->id) : nullptr;
+	if (!object) {
+		lua_pushnil(p_state);
+		return 1;
+	}
+	const char *method = lua_tostring(p_state, lua_upvalueindex(2));
+	if (!method) {
+		lua_pushnil(p_state);
+		return 1;
+	}
+	int first_argument = 1;
+	if (lua_istable(p_state, 1) && lua_rawequal(p_state, 1, lua_upvalueindex(3))) {
+		first_argument = 2;
+	}
+	const int argument_count = lua_gettop(p_state) - first_argument + 1;
+	Vector<Variant> arguments;
+	Vector<const Variant *> argument_pointers;
+	arguments.resize(argument_count);
+	argument_pointers.resize(argument_count);
+	for (int i = 0; i < argument_count; i++) {
+		arguments.write[i] = _pop_variant(p_state, first_argument + i);
+		argument_pointers.write[i] = &arguments[i];
+	}
+	Callable::CallError error;
+	Variant result = object->callp(StringName(method), argument_pointers.ptrw(), argument_count, error);
+	if (error.error != Callable::CallError::CALL_OK) {
+		lua_pushnil(p_state);
+		return 1;
+	}
+	_push_variant(p_state, result, static_cast<LuauVM *>(lua_touserdata(p_state, lua_upvalueindex(4))));
+	return 1;
+}
+
+static int _luau_proxy_index(lua_State *p_state) {
+	Object *object = _get_bound_object(p_state);
+	if (!object) {
+		lua_pushnil(p_state);
+		return 1;
+	}
+	const char *property = lua_tostring(p_state, 2);
+	if (!property) {
+		lua_pushnil(p_state);
+		return 1;
+	}
+	const StringName name(property);
+	bool valid = false;
+	Variant value = object->get(name, &valid);
+	if (valid) {
+		_push_variant(p_state, value, _get_bound_vm(p_state));
+		return 1;
+	}
+	if (object->has_method(name)) {
+		lua_pushvalue(p_state, lua_upvalueindex(1));
+		lua_pushstring(p_state, property);
+		lua_pushvalue(p_state, 1);
+		lua_pushlightuserdata(p_state, _get_bound_vm(p_state));
+		lua_pushcclosure(p_state, _luau_proxy_method_call, property, 4);
+		return 1;
+	}
+	lua_pushnil(p_state);
+	return 1;
+}
+
+static int _luau_proxy_newindex(lua_State *p_state) {
+	Object *object = _get_bound_object(p_state);
+	if (!object) {
+		return 0;
+	}
+	const char *property = lua_tostring(p_state, 2);
+	if (!property) {
+		return 0;
+	}
+	bool valid = false;
+	object->set(StringName(property), _pop_variant(p_state, 3), &valid);
+	return 0;
+}
+
 static int _luau_node_connect(lua_State *p_state) {
 	Object *object = _get_bound_object(p_state);
 	const char *signal = lua_tostring(p_state, 2);
@@ -642,7 +739,18 @@ static void _push_node_proxy(lua_State *p_state, Object *p_object, LuauVM *p_vm)
 		lua_pushcclosure(p_state, binding.function, binding.name, 2);
 		lua_setfield(p_state, table_index, binding.name);
 	}
-	lua_setreadonly(p_state, table_index, true);
+	lua_pushvalue(p_state, ref_index);
+	lua_setfield(p_state, table_index, "__object");
+	lua_createtable(p_state, 0, 2);
+	lua_pushvalue(p_state, ref_index);
+	lua_pushlightuserdata(p_state, p_vm);
+	lua_pushcclosure(p_state, _luau_proxy_index, "__index", 2);
+	lua_setfield(p_state, -2, "__index");
+	lua_pushvalue(p_state, ref_index);
+	lua_pushlightuserdata(p_state, p_vm);
+	lua_pushcclosure(p_state, _luau_proxy_newindex, "__newindex", 2);
+	lua_setfield(p_state, -2, "__newindex");
+	lua_setmetatable(p_state, table_index);
 	lua_remove(p_state, ref_index);
 }
 
@@ -759,15 +867,90 @@ void LuauVM::bind_node(Node *p_node) {
 	lua_pushvalue(state, -1);
 	lua_setglobal(state, "self");
 	lua_setglobal(state, "node");
+	bind_autoloads();
 	// Keep the global environment writable so script chunks can declare callbacks.
 }
 
+
+Error LuauVM::get_global(const StringName &p_name, Variant *r_value) const {
+	if (!state) {
+		return ERR_UNAVAILABLE;
+	}
+	CharString name = String(p_name).utf8();
+	lua_getglobal(state, name.get_data());
+	if (lua_isnil(state, -1)) {
+		lua_pop(state, 1);
+		return ERR_DOES_NOT_EXIST;
+	}
+	if (r_value) {
+		*r_value = _pop_variant(state, -1);
+	}
+	lua_pop(state, 1);
+	return OK;
+}
+
+Error LuauVM::set_global(const StringName &p_name, const Variant &p_value) {
+	if (!state) {
+		return ERR_UNAVAILABLE;
+	}
+	lua_setreadonly(state, LUA_GLOBALSINDEX, false);
+	_push_variant(state, p_value, this);
+	CharString name = String(p_name).utf8();
+	lua_setglobal(state, name.get_data());
+	return OK;
+}
+
+List<StringName> LuauVM::get_global_names() const {
+	List<StringName> names;
+	if (!state) {
+		return names;
+	}
+	lua_pushvalue(state, LUA_GLOBALSINDEX);
+	lua_pushnil(state);
+	while (lua_next(state, -2) != 0) {
+		if (lua_type(state, -2) == LUA_TSTRING && !lua_isfunction(state, -1) && !lua_isnil(state, -1)) {
+			const char *key = lua_tostring(state, -2);
+			if (key && key[0] != '_') {
+				names.push_back(StringName(key));
+			}
+		}
+		lua_pop(state, 1);
+	}
+	lua_pop(state, 1);
+	return names;
+}
+
+void LuauVM::bind_autoloads() {
+	if (!state) {
+		return;
+	}
+	SceneTree *tree = SceneTree::get_singleton();
+	if (!tree || !tree->get_root()) {
+		return;
+	}
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	if (!settings) {
+		return;
+	}
+	const HashMap<StringName, ProjectSettings::AutoloadInfo> autoloads = settings->get_autoload_list();
+	lua_setreadonly(state, LUA_GLOBALSINDEX, false);
+	for (const KeyValue<StringName, ProjectSettings::AutoloadInfo> &entry : autoloads) {
+		Node *node = tree->get_root()->get_node_or_null(NodePath(entry.key));
+		if (!node) {
+			continue;
+		}
+		_push_node_proxy(state, node, this);
+		CharString name = String(entry.key).utf8();
+		lua_setglobal(state, name.get_data());
+	}
+}
 
 LuauVM::LuauVM() {
 	state = luaL_newstate();
 	if (state) {
 		_open_safe_libs(state);
 		_register_globals(state, this);
+		bind_autoloads();
 	} else {
 		last_error = "Unable to create Luau VM state.";
 	}

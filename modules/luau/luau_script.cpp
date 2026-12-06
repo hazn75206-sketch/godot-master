@@ -22,6 +22,22 @@
 
 LuauLanguage *luau_language = nullptr;
 
+static int _find_first_of(const String &p_text, const char *p_chars) {
+	int best = -1;
+	for (int i = 0; i < p_text.length(); i++) {
+		const char32_t c = p_text[i];
+		for (const char *p = p_chars; *p; p++) {
+			if (c == char32_t(*p)) {
+				if (best < 0 || i < best) {
+					best = i;
+				}
+				break;
+			}
+		}
+	}
+	return best;
+}
+
 static String _ast_name_to_string(const Luau::AstName &p_name) {
 	return p_name.value ? String::utf8(p_name.value) : String();
 }
@@ -99,6 +115,46 @@ void LuauScript::_rebuild_methods() {
 	}
 }
 
+void LuauScript::_rebuild_metadata() {
+	properties.clear();
+	script_signals.clear();
+	global_name = StringName();
+	const int line_count = source_code.get_slice_count("\n");
+	for (int i = 0; i < line_count; i++) {
+		const String line = source_code.get_slice("\n", i).strip_edges();
+		if (line.begins_with("--!class ")) {
+			global_name = StringName(line.substr(9).strip_edges());
+		} else if (line.begins_with("--!signal ")) {
+			String name = line.substr(10).strip_edges();
+			const int cut = _find_first_of(name, " (:");
+			if (cut >= 0) {
+				name = name.substr(0, cut);
+			}
+			if (!name.is_empty()) {
+				script_signals.insert(StringName(name));
+			}
+		} else if (line.begins_with("--!export ")) {
+			String name = line.substr(10).strip_edges();
+			const int cut = _find_first_of(name, " :=");
+			if (cut >= 0) {
+				name = name.substr(0, cut);
+			}
+			if (!name.is_empty()) {
+				properties.push_back(PropertyInfo(name, Variant::NIL));
+			}
+		} else if (line.begins_with("signal ")) {
+			String name = line.substr(7).strip_edges();
+			const int cut = _find_first_of(name, " (:");
+			if (cut >= 0) {
+				name = name.substr(0, cut);
+			}
+			if (!name.is_empty()) {
+				script_signals.insert(StringName(name));
+			}
+		}
+	}
+}
+
 void LuauScript::_bind_methods() {
 	// Script already binds source_code, get_source_code(), set_source_code(), and reload().
 	// Rebinding inherited members causes duplicate ClassDB registration errors.
@@ -112,6 +168,7 @@ void LuauScript::set_source_code(const String &p_code) {
 	if (!annotated_base.is_empty()) {
 		base_type = annotated_base;
 	}
+	_rebuild_metadata();
 	_rebuild_methods();
 }
 
@@ -148,6 +205,22 @@ ScriptInstance *LuauScript::instance_create(Object *p_this) {
 
 ScriptLanguage *LuauScript::get_language() const {
 	return luau_language;
+}
+
+bool LuauScript::has_script_signal(const StringName &p_signal) const {
+	return script_signals.has(p_signal);
+}
+
+void LuauScript::get_script_signal_list(List<MethodInfo> *r_signals) const {
+	for (const StringName &signal : script_signals) {
+		r_signals->push_back(MethodInfo(String(signal)));
+	}
+}
+
+void LuauScript::get_script_property_list(List<PropertyInfo> *p_list) const {
+	for (const PropertyInfo &property : properties) {
+		p_list->push_back(property);
+	}
 }
 
 void LuauScript::get_script_method_list(List<MethodInfo> *r_list) const {
@@ -204,6 +277,43 @@ Error LuauScriptInstance::_call(const StringName &p_method, const Variant **p_ar
 	return vm->call_function_with_args(String(p_method), args, r_ret);
 }
 
+bool LuauScriptInstance::set(const StringName &p_name, const Variant &p_value) {
+	if (vm.is_null()) {
+		return false;
+	}
+	return vm->set_global(p_name, p_value) == OK;
+}
+
+bool LuauScriptInstance::get(const StringName &p_name, Variant &r_ret) const {
+	if (vm.is_null()) {
+		return false;
+	}
+	return vm->get_global(p_name, &r_ret) == OK;
+}
+
+void LuauScriptInstance::get_property_list(List<PropertyInfo> *r_properties) const {
+	if (script.is_valid()) {
+		script->get_script_property_list(r_properties);
+	}
+}
+
+Variant::Type LuauScriptInstance::get_property_type(const StringName &p_name, bool *r_is_valid) const {
+	if (r_is_valid) {
+		*r_is_valid = false;
+	}
+	if (vm.is_null()) {
+		return Variant::NIL;
+	}
+	Variant value;
+	if (vm->get_global(p_name, &value) == OK) {
+		if (r_is_valid) {
+			*r_is_valid = true;
+		}
+		return value.get_type();
+	}
+	return Variant::NIL;
+}
+
 void LuauScriptInstance::get_method_list(List<MethodInfo> *r_list) const {
 	if (script.is_valid()) {
 		script->get_script_method_list(r_list);
@@ -228,6 +338,11 @@ Variant LuauScriptInstance::callp(const StringName &p_method, const Variant **p_
 void LuauScriptInstance::notification(int p_notification, bool p_reversed) {
 	if (p_reversed || vm.is_null()) {
 		return;
+	}
+	if (script.is_valid() && script->has_method("_notification")) {
+		Vector<Variant> args;
+		args.push_back(p_notification);
+		vm->call_function_with_args("_notification", args);
 	}
 	Node *node = Object::cast_to<Node>(owner);
 	switch (p_notification) {

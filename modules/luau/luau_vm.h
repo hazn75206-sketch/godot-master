@@ -34,5 +34,9 @@ public:
 	Error call_function_with_number(const String &p_function_name, double p_argument);
 	String get_last_error() const;
 	void retain_object(Object *p_object);
+	Error get_global(const StringName &p_name, Variant *r_value) const;
+	Error set_global(const StringName &p_name, const Variant &p_value);
+	List<StringName> get_global_names() const;
+	void bind_autoloads();
 	void reset();
 };
