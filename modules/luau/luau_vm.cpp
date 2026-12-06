@@ -198,7 +198,7 @@ static int _luau_object_is_class(lua_State *p_state) {
 
 static int _luau_object_get_instance_id(lua_State *p_state) {
 	Object *object = _get_bound_object(p_state);
-	lua_pushnumber(p_state, object ? double(object->get_instance_id()) : 0.0);
+	lua_pushnumber(p_state, object ? double(uint64_t(object->get_instance_id())) : 0.0);
 	return 1;
 }
 
