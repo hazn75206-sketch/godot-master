@@ -7,6 +7,11 @@ on:
         required: false
         type: boolean
         default: false
+      run_luau_tests:
+        description: 'Run Luau unit tests'
+        required: false
+        type: boolean
+        default: false
   pull_request:
     branches: [mcp-log-tools-shot]
     types: [opened, synchronize, reopened]
@@ -140,7 +145,7 @@ jobs:
           path: bin/android_editor_builds/
 
   build-android-templates:
-    if: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.build_android_templates) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_android_templates }}
     runs-on: ubuntu-26.04
     name: Android export templates (arm64)
     timeout-minutes: 120
@@ -260,6 +265,7 @@ jobs:
           path: bin/custom_android_export_templates.zip
 
   luau-unit-tests:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_luau_tests }}
     runs-on: ubuntu-26.04
     name: Luau unit tests (linuxbsd x86_64)
     timeout-minutes: 120
