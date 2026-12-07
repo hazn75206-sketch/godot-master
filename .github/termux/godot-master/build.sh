@@ -7,7 +7,7 @@ TERMUX_PKG_REVISION=1
 TERMUX_PKG_SRCURL="@GODOT_SRCURL@"
 TERMUX_PKG_SHA256="@GODOT_SHA256@"
 TERMUX_PKG_DEPENDS="brotli, ca-certificates, fontconfig, freetype, glu, libandroid-execinfo, libc++, libenet, libgraphite, libjpeg-turbo, libogg, libtheora, libvorbis, libwebp, libwslay, libxcursor, libxi, libxinerama, libxkbcommon, libxrandr, mbedtls, miniupnpc, opengl, pcre2, python, sdl3, zlib, zstd"
-TERMUX_PKG_BUILD_DEPENDS="pulseaudio, yasm"
+TERMUX_PKG_BUILD_DEPENDS="pulseaudio, yasm, ccache"
 TERMUX_PKG_PYTHON_COMMON_BUILD_DEPS="scons"
 TERMUX_PKG_AUTO_UPDATE=false
 TERMUX_PKG_BUILD_IN_SRC=true
@@ -26,7 +26,6 @@ termux_step_make() {
 	to_unbundle+="libwebp "
 	to_unbundle+="mbedtls "
 	to_unbundle+="miniupnpc "
-	to_unbundle+="pcre2 "
 	to_unbundle+="sdl "
 	to_unbundle+="wslay "
 	to_unbundle+="zlib "
@@ -46,6 +45,14 @@ termux_step_make() {
 		x86_64) _ARCH=x86_64;;
 		i686) _ARCH=x86_32;;
 	esac
+
+	local ccache="$(command -v ccache)"
+
+	export CCACHE_DIR="${CCACHE_DIR:-$HOME/.ccache}"
+	export CCACHE_BASEDIR="$TERMUX_PKG_SRCDIR"
+	export CCACHE_NOHASHDIR=1
+	export CCACHE_COMPRESS=1
+	export CCACHE_MAXSIZE=6G
 
 	local debug=""
 	if [[ "$TERMUX_DEBUG_BUILD" == "true" ]]; then
@@ -80,6 +87,8 @@ termux_step_make() {
 		cflags="$CPPFLAGS $CFLAGS -D__TERMUX__" \
 		cxxflags="$CPPFLAGS $CXXFLAGS -D__TERMUX__" \
 		linkflags="$LDFLAGS -landroid-execinfo -lturbojpeg" \
+		c_compiler_launcher="$ccache" \
+		cpp_compiler_launcher="$ccache" \
 		CPPPATH="$TERMUX_PREFIX/include" \
 		LIBPATH="$TERMUX_PREFIX/lib" \
 		$system_libs \

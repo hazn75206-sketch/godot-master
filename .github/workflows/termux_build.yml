@@ -34,6 +34,17 @@ jobs:
           swap-storage: false
           tool-cache: false
 
+      - name: Restore build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/ccache
+            .cache/termux-build
+          key: termux-${{ runner.os }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            termux-${{ runner.os }}-${{ github.sha }}-
+            termux-${{ runner.os }}-
+
       - name: Clone termux-packages
         run: |
           git clone --depth=1 https://github.com/termux/termux-packages.git "$RUNNER_TEMP/termux-packages"
@@ -56,8 +67,22 @@ jobs:
 
       - name: Build package
         working-directory: ${{ runner.temp }}/termux-packages
+        env:
+          TERMUX_DOCKER_RUN_EXTRA_ARGS: >-
+            --volume ${{ github.workspace }}/.cache/ccache:/home/builder/.ccache
+            --volume ${{ github.workspace }}/.cache/termux-build:/home/builder/.termux-build/_cache
         run: |
+          mkdir -p "$GITHUB_WORKSPACE/.cache/ccache" "$GITHUB_WORKSPACE/.cache/termux-build"
           ./scripts/run-docker.sh -d ./build-package.sh -f -I -C -j4 -a aarch64 godot-master
+
+      - name: Save build cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .cache/ccache
+            .cache/termux-build
+          key: termux-${{ runner.os }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload package
         uses: actions/upload-artifact@v4
