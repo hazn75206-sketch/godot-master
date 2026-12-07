@@ -1,0 +1,61 @@
+name: Termux Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: termux-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  termux-aarch64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: false
+          tool-cache: false
+
+      - name: Clone termux-packages
+        run: |
+          git clone --depth=1 https://github.com/termux/termux-packages.git "$RUNNER_TEMP/termux-packages"
+
+      - name: Prepare custom package
+        run: |
+          GODOT_VERSION="$(python3 -c 'exec(open("version.py").read()); print(f"{major}.{minor}.{patch}")')"
+          ARCHIVE="$RUNNER_TEMP/termux-packages/godot-master-src.tar.gz"
+          git archive --format=tar --prefix=godot-master/ HEAD | gzip -1 > "$ARCHIVE"
+          SHA256="$(sha256sum "$ARCHIVE" | cut -d' ' -f1)"
+          PACKAGE_DIR="$RUNNER_TEMP/termux-packages/x11-packages/godot-master"
+          cp -a .github/termux/godot-master "$PACKAGE_DIR"
+          sed -i \
+            -e "s|@GODOT_VERSION@|${GODOT_VERSION}|g" \
+            -e "s|@GODOT_SRCURL@|file:///home/builder/termux-packages/godot-master-src.tar.gz|g" \
+            -e "s|@GODOT_SHA256@|${SHA256}|g" \
+            "$PACKAGE_DIR/build.sh"
+          echo "GODOT_VERSION=$GODOT_VERSION"
+          echo "GODOT_SHA256=$SHA256"
+
+      - name: Build package
+        working-directory: ${{ runner.temp }}/termux-packages
+        run: |
+          ./scripts/run-docker.sh -d ./build-package.sh -f -I -C -j4 -a aarch64 godot-master
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-master-termux-aarch64
+          path: ${{ runner.temp }}/termux-packages/output/*.deb
+          if-no-files-found: error

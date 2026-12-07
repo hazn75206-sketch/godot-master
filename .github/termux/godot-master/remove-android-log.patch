@@ -1,0 +1,92 @@
+diff --git a/thirdparty/openxr/src/loader/android_utilities.cpp b/thirdparty/openxr/src/loader/android_utilities.cpp
+index 99f83ec0e3..38a1bc319c 100644
+--- a/thirdparty/openxr/src/loader/android_utilities.cpp
++++ b/thirdparty/openxr/src/loader/android_utilities.cpp
+@@ -7,7 +7,7 @@
+ 
+ #include "android_utilities.h"
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) && !defined(__TERMUX__)
+ #include <wrap/android.net.h>
+ #include <wrap/android.content.h>
+ #include <wrap/android.database.h>
+diff --git a/thirdparty/openxr/src/loader/android_utilities.h b/thirdparty/openxr/src/loader/android_utilities.h
+index d52c75166a..46aeb400db 100644
+--- a/thirdparty/openxr/src/loader/android_utilities.h
++++ b/thirdparty/openxr/src/loader/android_utilities.h
+@@ -6,7 +6,7 @@
+ // Initial Author: Rylie Pavlik <rylie.pavlik@collabora.com>
+ 
+ #pragma once
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) && !defined(__TERMUX__)
+ 
+ #include "wrap/android.content.h"
+ 
+diff --git a/thirdparty/openxr/src/loader/loader_logger.cpp b/thirdparty/openxr/src/loader/loader_logger.cpp
+index e94af5bdc9..c7f959d78e 100644
+--- a/thirdparty/openxr/src/loader/loader_logger.cpp
++++ b/thirdparty/openxr/src/loader/loader_logger.cpp
+@@ -110,7 +110,7 @@ LoaderLogger::LoaderLogger() {
+     // present as "none" then we don't.
+     if (debug_string != "none") {
+         AddLogRecorder(MakeStdErrLoaderLogRecorder(nullptr));
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) && !defined(__TERMUX__)
+         // Add a logcat logger by default.
+         AddLogRecorder(MakeLogcatLoaderLogRecorder());
+ #endif  // __ANDROID__
+diff --git a/thirdparty/openxr/src/loader/loader_logger_recorders.cpp b/thirdparty/openxr/src/loader/loader_logger_recorders.cpp
+index 4acf008670..af4b9406b1 100644
+--- a/thirdparty/openxr/src/loader/loader_logger_recorders.cpp
++++ b/thirdparty/openxr/src/loader/loader_logger_recorders.cpp
+@@ -20,7 +20,7 @@
+ #include <iostream>
+ #include <sstream>
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) && !defined(__TERMUX__)
+ #include "android/log.h"
+ #endif
+ 
+@@ -96,7 +96,7 @@ class DebugUtilsLogRecorder : public LoaderLogRecorder {
+    private:
+     PFN_xrDebugUtilsMessengerCallbackEXT _user_callback;
+ };
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) && !defined(__TERMUX__)
+ 
+ class LogcatLoaderLogRecorder : public LoaderLogRecorder {
+    public:
+@@ -195,7 +195,7 @@ bool DebugUtilsLogRecorder::LogDebugUtilsMessage(XrDebugUtilsMessageSeverityFlag
+     return (_user_callback(message_severity, message_type, callback_data, _user_data) == XR_TRUE);
+ }
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) && !defined(__TERMUX__)
+ 
+ static inline android_LogPriority LoaderToAndroidLogPriority(XrLoaderLogMessageSeverityFlags message_severity) {
+     if (0 != (message_severity & XR_LOADER_LOG_MESSAGE_SEVERITY_ERROR_BIT)) {
+@@ -272,7 +272,7 @@ std::unique_ptr<LoaderLogRecorder> MakeDebugUtilsLoaderLogRecorder(const XrDebug
+     return std::make_unique<DebugUtilsLogRecorder>(create_info, debug_messenger);
+ }
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) && !defined(__TERMUX__)
+ std::unique_ptr<LoaderLogRecorder> MakeLogcatLoaderLogRecorder() { return std::make_unique<LogcatLoaderLogRecorder>(); }
+ #endif
+ 
+diff --git a/thirdparty/openxr/src/loader/loader_logger_recorders.hpp b/thirdparty/openxr/src/loader/loader_logger_recorders.hpp
+index 8b16b3bb77..2e1b96ecfa 100644
+--- a/thirdparty/openxr/src/loader/loader_logger_recorders.hpp
++++ b/thirdparty/openxr/src/loader/loader_logger_recorders.hpp
+@@ -21,7 +21,7 @@ std::unique_ptr<LoaderLogRecorder> MakeStdErrLoaderLogRecorder(void* user_data);
+ //! Standard Output logger used with XR_LOADER_DEBUG environment variable.
+ std::unique_ptr<LoaderLogRecorder> MakeStdOutLoaderLogRecorder(void* user_data, XrLoaderLogMessageSeverityFlags flags);
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) && !defined(__TERMUX__)
+ //! Android liblog ("logcat") logger
+ std::unique_ptr<LoaderLogRecorder> MakeLogcatLoaderLogRecorder();
+ #endif

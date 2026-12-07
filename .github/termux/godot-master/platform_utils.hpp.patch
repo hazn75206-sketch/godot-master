@@ -1,0 +1,13 @@
+diff --git a/thirdparty/openxr/src/common/platform_utils.hpp b/thirdparty/openxr/src/common/platform_utils.hpp
+index 52aac686e5..9df983c1a7 100644
+--- a/thirdparty/openxr/src/common/platform_utils.hpp
++++ b/thirdparty/openxr/src/common/platform_utils.hpp
+@@ -95,7 +95,7 @@ static inline char* ImplGetEnv(const char* name) { return getenv(name); }
+ 
+ // clang-format off
+ static inline char* ImplGetSecureEnv(const char* name) {
+-#ifdef HAVE_SECURE_GETENV
++#if defined(HAVE_SECURE_GETENV) && !defined(__ANDROID__)
+     return secure_getenv(name);
+ #elif defined(HAVE___SECURE_GETENV)
+     return __secure_getenv(name);
