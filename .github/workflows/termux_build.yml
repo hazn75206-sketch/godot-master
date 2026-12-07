@@ -2,6 +2,12 @@ name: Termux Build
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - mcp-log-tools-shot
+    paths:
+      - ".github/termux/**"
+      - ".github/workflows/termux_build.yml"
 
 permissions:
   contents: read
