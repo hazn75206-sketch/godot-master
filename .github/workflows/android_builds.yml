@@ -1,6 +1,9 @@
 name: 🤖 Android Builds
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - fix/claude-mcp-http-handshake
 
 permissions:
   contents: write
