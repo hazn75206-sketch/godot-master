@@ -499,6 +499,30 @@ Variant McpServer::_handle_request(const String &p_session_id, const Variant &p_
 	Variant id = msg.get("id", Variant());
 	Dictionary params = msg.get("params", Dictionary());
 
+	if (method == "server/discover") {
+		Array supported_versions;
+		supported_versions.push_back(String("2025-11-25"));
+		supported_versions.push_back(String("2024-11-05"));
+		Dictionary caps;
+		caps["tools"] = Dictionary{ { "listChanged", true } };
+		caps["logging"] = Dictionary{};
+		Dictionary server_info;
+		server_info["name"] = server_name;
+		server_info["version"] = server_version;
+		Dictionary meta;
+		meta["io.modelcontextprotocol/serverInfo"] = server_info;
+		Dictionary result;
+		result["resultType"] = "complete";
+		result["supportedVersions"] = supported_versions;
+		result["capabilities"] = caps;
+		result["serverInfo"] = server_info;
+		result["instructions"] = "Godot editor MCP server. Use tools/call to control the open project.";
+		result["ttlMs"] = 3600000;
+		result["cacheScope"] = "public";
+		result["_meta"] = meta;
+		return Dictionary{ { "jsonrpc", "2.0" }, { "id", id }, { "result", result } };
+	}
+
 	if (method == "initialize") {
 		String client_name = "unknown";
 		String client_version = "";
@@ -594,7 +618,7 @@ Variant McpServer::_handle_request(const String &p_session_id, const Variant &p_
 		return Variant();
 	}
 
-	return Dictionary{ { "jsonrpc", "2.0" }, { "id", id }, { "error", Dictionary{ { "code", -32601 }, { "message", vformat("Method not found: %s", method) } } } };
+	return Dictionary{ { "jsonrpc", "2.0" }, { "id", id }, { "error", Dictionary{ { "code", -32601 }, { "message", "Method not found" } } } };
 }
 
 Dictionary McpServer::handle_jsonrpc(const String &p_session_id, const Variant &p_message, bool &r_broadcast_session, String &r_created_session, const String &p_peer_ip) {

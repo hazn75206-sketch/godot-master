@@ -101,7 +101,7 @@ private:
 	uint64_t last_pushed_error_seq = 0;
 	bool was_playing = false;
 
-	String protocol_version = "2024-11-05";
+	String protocol_version = "2025-11-25";
 	String server_name = "godot-mcp";
 	String server_version = "4.8-dev";
 
