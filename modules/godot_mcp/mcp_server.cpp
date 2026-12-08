@@ -500,27 +500,22 @@ Variant McpServer::_handle_request(const String &p_session_id, const Variant &p_
 	Dictionary params = msg.get("params", Dictionary());
 
 	if (method == "server/discover") {
-		Array supported_versions;
-		supported_versions.push_back(String("2025-11-25"));
-		supported_versions.push_back(String("2024-11-05"));
-		Dictionary caps;
-		caps["tools"] = Dictionary{ { "listChanged", true } };
-		caps["logging"] = Dictionary{};
+		// This server implements the stateful 2025 lifecycle. Advertise that
+		// explicitly so clients probing the 2026 stateless era can fall back.
+		Dictionary capabilities;
+		capabilities["tools"] = Dictionary{ { "listChanged", true } };
+		capabilities["resources"] = Dictionary{};
+		Dictionary result;
+		result["supportedVersions"] = Array{ "2025-11-25" };
+		result["capabilities"] = capabilities;
+		result["ttlMs"] = 0;
+		result["cacheScope"] = "PRIVATE";
 		Dictionary server_info;
 		server_info["name"] = server_name;
 		server_info["version"] = server_version;
 		Dictionary meta;
 		meta["io.modelcontextprotocol/serverInfo"] = server_info;
-		Dictionary result;
-		result["resultType"] = "complete";
-		result["supportedVersions"] = supported_versions;
-		result["capabilities"] = caps;
-		result["serverInfo"] = server_info;
-		result["instructions"] = "Godot editor MCP server. Use tools/call to control the open project.";
-		result["ttlMs"] = 3600000;
-		result["cacheScope"] = "public";
-		result["_meta"] = meta;
-		return Dictionary{ { "jsonrpc", "2.0" }, { "id", id }, { "result", result } };
+		return Dictionary{ { "jsonrpc", "2.0" }, { "id", id }, { "result", result }, { "_meta", meta } };
 	}
 
 	if (method == "initialize") {
@@ -531,7 +526,10 @@ Variant McpServer::_handle_request(const String &p_session_id, const Variant &p_
 			client_name = ci.get("name", "unknown");
 			client_version = ci.get("version", "");
 		}
-		String proto = params.get("protocolVersion", "2024-11-05");
+		String proto = params.get("protocolVersion", "2025-11-25");
+		if (proto == "2026-07-28" || proto.is_empty()) {
+			proto = "2025-11-25";
+		}
 		String sid = p_session_id;
 		if (sid.is_empty()) {
 			sid = _new_session_id();
