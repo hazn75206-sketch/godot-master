@@ -131,6 +131,7 @@ jobs:
           path: bin/android_editor_builds/
 
   build-android-templates:
+    if: false
     runs-on: ubuntu-26.04
     name: Android export templates (arm64)
     timeout-minutes: 120

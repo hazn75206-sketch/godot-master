@@ -269,7 +269,7 @@ bool MCPHttpServer::_check_auth(Connection *p_conn) {
 	if (expected.is_empty()) {
 		return true;
 	}
-	String auth = p_conn->headers.get("authorization", String()).strip_edges();
+	String auth = String(p_conn->headers.get("authorization", String())).strip_edges();
 	const String prefix = "Bearer ";
 	if (!auth.begins_with(prefix)) {
 		return false;
