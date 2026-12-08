@@ -62,6 +62,12 @@ public:
 	void apply_config();
 	void set_enabled(bool p_enabled);
 	String get_mcp_url() const;
+	bool get_public_tunnel() const;
+	String get_relay_url() const;
+	String get_connect_code() const;
+	String get_token() const;
+	String get_auth_token() const { return cfg_token; }
+	void ensure_public_secrets();
 
 	Dictionary handle_jsonrpc(const String &p_session_id, const Variant &p_message, bool &r_broadcast_session, String &r_created_session, const String &p_peer_ip = String());
 	void broadcast_notification(const String &p_method, const Dictionary &p_params);
@@ -123,6 +129,10 @@ private:
 	int cfg_bind_mode = 0;
 	int cfg_transport = 0;
 	int cfg_log_level = 2;
+	bool cfg_public_tunnel = false;
+	String cfg_relay_url;
+	String cfg_connect_code;
+	String cfg_token;
 };
 
 #endif // GODOT_MCP_SERVER_H

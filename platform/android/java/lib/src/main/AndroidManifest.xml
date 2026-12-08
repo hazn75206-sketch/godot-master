@@ -5,6 +5,7 @@
 
     <!-- Godot MCP: keep the MCP server alive in the background and show a
          notification with a "Matikan server" stop action. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

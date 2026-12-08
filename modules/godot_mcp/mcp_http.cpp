@@ -265,8 +265,24 @@ bool MCPHttpServer::_read_request(Connection *p_conn) {
 }
 
 bool MCPHttpServer::_check_auth(Connection *p_conn) {
-	// Token auth was removed; the MCP endpoint is open on the configured bind address.
-	return true;
+	String expected = owner->get_auth_token();
+	if (expected.is_empty()) {
+		return true;
+	}
+	String auth = p_conn->headers.get("authorization", String()).strip_edges();
+	const String prefix = "Bearer ";
+	if (!auth.begins_with(prefix)) {
+		return false;
+	}
+	String received = auth.substr(prefix.length()).strip_edges();
+	if (received.length() != expected.length()) {
+		return false;
+	}
+	uint8_t diff = 0;
+	for (int i = 0; i < received.length(); i++) {
+		diff |= (uint8_t)(received[i] ^ expected[i]);
+	}
+	return diff == 0;
 }
 
 void MCPHttpServer::_handle_http(Connection *p_conn) {

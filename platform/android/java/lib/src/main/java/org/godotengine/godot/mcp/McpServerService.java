@@ -37,6 +37,7 @@ public class McpServerService extends android.app.Service {
     public static final String ACTION_COPY_URL_MCP = "org.godotengine.godot.mcp.COPY_URL";
 
     private static McpServerService instance = null;
+    private volatile boolean destroyed = false;
 
     // Native side: implemented in modules/godot_mcp/mcp_android.cpp
     static native void notifyMcpStop();
@@ -45,11 +46,17 @@ public class McpServerService extends android.app.Service {
     /** True while the MCP server is running; used to keep the engine alive in background. */
     public static native boolean keepAliveMcp();
 
-    public static void start(Context context, int port) {
+    private static volatile int currentPort = 8766;
+
+    public static void start(Context context, int port, boolean tunnelEnabled, String relayUrl, String connectCode, String token) {
         requestNotificationPermission(context);
         try {
             Intent intent = new Intent(context, McpServerService.class);
             intent.putExtra("port", port);
+            intent.putExtra("tunnel_enabled", tunnelEnabled);
+            intent.putExtra("relay_url", relayUrl);
+            intent.putExtra("connect_code", connectCode);
+            intent.putExtra("token", token);
             ContextCompat.startForegroundService(context, intent);
         } catch (Exception e) {
             Log.w(TAG, "start foreground service failed: " + e.getMessage());
@@ -57,14 +64,19 @@ public class McpServerService extends android.app.Service {
     }
 
     public static void stop(Context context) {
-        if (instance == null) {
-            return;
+        McpTunnel.stop();
+        if (instance != null) {
+            try {
+                instance.stopSelf();
+            } catch (Exception ignored) {
+            }
+            instance = null;
+        } else {
+            try {
+                context.stopService(new Intent(context, McpServerService.class));
+            } catch (Exception ignored) {
+            }
         }
-        try {
-            instance.stopSelf();
-        } catch (Exception ignored) {
-        }
-        instance = null;
     }
 
     private static void requestNotificationPermission(Context context) {
@@ -81,6 +93,7 @@ public class McpServerService extends android.app.Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        destroyed = false;
         instance = this;
     }
 
@@ -90,6 +103,7 @@ public class McpServerService extends android.app.Service {
         if (intent != null && intent.hasExtra("port")) {
             port = intent.getIntExtra("port", 8766);
         }
+        currentPort = port;
         createChannel();
         Notification notification = buildNotification(port);
         try {
@@ -107,6 +121,17 @@ public class McpServerService extends android.app.Service {
                 Log.w(TAG, "startForeground failed: " + e.getMessage());
             }
         }
+
+        boolean tunnelEnabled = intent != null && intent.getBooleanExtra("tunnel_enabled", false);
+        if (tunnelEnabled) {
+            String relayUrl = intent != null ? intent.getStringExtra("relay_url") : null;
+            String connectCode = intent != null ? intent.getStringExtra("connect_code") : null;
+            String token = intent != null ? intent.getStringExtra("token") : null;
+            McpTunnel.start(port, relayUrl, connectCode, token, this::updateNotification);
+        } else {
+            McpTunnel.stop();
+        }
+
         keepAwake();
         return START_STICKY;
     }
@@ -124,6 +149,8 @@ public class McpServerService extends android.app.Service {
 
     @Override
     public void onDestroy() {
+        destroyed = true;
+        McpTunnel.stop();
         instance = null;
         try {
             NotificationManagerCompat.from(this).cancel(NOTIF_ID);
@@ -158,10 +185,7 @@ public class McpServerService extends android.app.Service {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         int iconRes = getIconRes();
-        String url = getServerUrl();
-        if (url == null || url.isEmpty()) {
-            url = "http://127.0.0.1:" + port + "/mcp";
-        }
+        String url = getDisplayUrl(port);
 
         Intent copyIntent = new Intent(this, CopyUrlReceiver.class);
         copyIntent.setAction(ACTION_COPY_URL_MCP);
@@ -181,6 +205,34 @@ public class McpServerService extends android.app.Service {
         return builder.build();
     }
 
+    private static String getDisplayUrl(int port) {
+        String tunneled = McpTunnel.getDisplayUrl();
+        if (tunneled != null && !tunneled.isEmpty()) {
+            return tunneled;
+        }
+        String local = null;
+        try {
+            local = getServerUrl();
+        } catch (UnsatisfiedLinkError ignored) {
+        }
+        if (local == null || local.isEmpty()) {
+            local = "http://127.0.0.1:" + port + "/mcp";
+        }
+        return local;
+    }
+
+    private void updateNotification() {
+        if (destroyed) {
+            return;
+        }
+        try {
+            createChannel();
+            NotificationManagerCompat.from(this).notify(NOTIF_ID, buildNotification(currentPort));
+        } catch (Exception e) {
+            Log.w(TAG, "update notification failed: " + e.getMessage());
+        }
+    }
+
     private int getIconRes() {
         try {
             int id = getResources().getIdentifier("icon_monochrome", "mipmap", getPackageName());
@@ -195,15 +247,7 @@ public class McpServerService extends android.app.Service {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (ACTION_COPY_URL_MCP.equals(intent.getAction())) {
-                String url = null;
-                try {
-                    url = McpServerService.getServerUrl();
-                } catch (UnsatisfiedLinkError e) {
-                    Log.w(TAG, "native getServerUrl not available: " + e.getMessage());
-                }
-                if (url == null || url.isEmpty()) {
-                    url = "http://127.0.0.1:8766/mcp";
-                }
+                String url = McpServerService.getDisplayUrl(currentPort);
                 ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
                 cm.setPrimaryClip(ClipData.newPlainText("MCP URL", url));
                 Log.i(TAG, "MCP URL copied to clipboard: " + url);

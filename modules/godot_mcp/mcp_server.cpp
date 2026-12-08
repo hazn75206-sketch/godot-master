@@ -1,6 +1,7 @@
 #include "mcp_server.h"
 
 #include "core/config/engine.h"
+#include "core/crypto/crypto.h"
 #include "core/object/message_queue.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -167,6 +168,78 @@ int McpServer::get_transport() const {
 	return int(es->get_setting("network/mcp/transport"));
 }
 
+bool McpServer::get_public_tunnel() const {
+	EditorSettings *es = EditorSettings::get_singleton();
+	if (!es || !es->has_setting("network/mcp/public_tunnel")) {
+		return false;
+	}
+	return bool(es->get_setting("network/mcp/public_tunnel"));
+}
+
+String McpServer::get_relay_url() const {
+	EditorSettings *es = EditorSettings::get_singleton();
+	if (!es || !es->has_setting("network/mcp/relay_url")) {
+		return "https://godot-mcp-relay.vercel.app";
+	}
+	String relay = String(es->get_setting("network/mcp/relay_url")).strip_edges();
+	while (relay.ends_with("/")) {
+		relay = relay.substr(0, relay.length() - 1);
+	}
+	return relay.is_empty() ? String("https://godot-mcp-relay.vercel.app") : relay;
+}
+
+String McpServer::get_connect_code() const {
+	EditorSettings *es = EditorSettings::get_singleton();
+	if (!es || !es->has_setting("network/mcp/connect_code")) {
+		return String();
+	}
+	return String(es->get_setting("network/mcp/connect_code")).strip_edges();
+}
+
+String McpServer::get_token() const {
+	EditorSettings *es = EditorSettings::get_singleton();
+	if (!es || !es->has_setting("network/mcp/token")) {
+		return String();
+	}
+	return String(es->get_setting("network/mcp/token")).strip_edges();
+}
+
+static String _mcp_random_hex(int p_bytes) {
+	Ref<Crypto> crypto = Crypto::create();
+	if (crypto.is_valid()) {
+		PackedByteArray bytes = crypto->generate_random_bytes(p_bytes);
+		if (!bytes.is_empty()) {
+			return String::hex_encode_buffer(bytes.ptr(), bytes.size());
+		}
+	}
+	uint64_t seed = Time::get_singleton()->get_ticks_usec() ^ (uint64_t)(uintptr_t)Time::get_singleton();
+	String fallback;
+	for (int i = 0; i < p_bytes; i++) {
+		seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+		fallback += String::num_int64((int)((seed >> 32) & 0xff), 16).pad_zeros(2);
+	}
+	return fallback;
+}
+
+void McpServer::ensure_public_secrets() {
+	EditorSettings *es = EditorSettings::get_singleton();
+	if (!es || !get_public_tunnel()) {
+		return;
+	}
+	bool changed = false;
+	if (get_token().length() < 32) {
+		es->set_setting("network/mcp/token", _mcp_random_hex(32));
+		changed = true;
+	}
+	if (get_connect_code().length() < 32) {
+		es->set_setting("network/mcp/connect_code", "gd_" + _mcp_random_hex(48));
+		changed = true;
+	}
+	if (changed) {
+		es->save();
+	}
+}
+
 String McpServer::get_local_ip() const {
 	List<IPAddress> addrs;
 	IP::get_singleton()->get_local_addresses(&addrs);
@@ -243,10 +316,15 @@ void McpServer::start_server() {
 		return;
 	}
 	_update_from_settings();
+	ensure_public_secrets();
 	cfg_port = get_port();
 	cfg_bind_mode = get_bind_mode();
 	cfg_transport = get_transport();
 	cfg_log_level = read_log_level_setting();
+	cfg_public_tunnel = get_public_tunnel();
+	cfg_relay_url = get_relay_url();
+	cfg_connect_code = get_connect_code();
+	cfg_token = get_token();
 #ifdef TOOLS_ENABLED
 	_register_builtin_tools();
 #endif
@@ -330,6 +408,18 @@ void McpServer::register_editor_settings() {
 	if (!es->has_setting("network/mcp/log_level")) {
 		es->set_setting("network/mcp/log_level", 2);
 	}
+	if (!es->has_setting("network/mcp/token")) {
+		es->set_setting("network/mcp/token", String());
+	}
+	if (!es->has_setting("network/mcp/public_tunnel")) {
+		es->set_setting("network/mcp/public_tunnel", false);
+	}
+	if (!es->has_setting("network/mcp/relay_url")) {
+		es->set_setting("network/mcp/relay_url", "https://godot-mcp-relay.vercel.app");
+	}
+	if (!es->has_setting("network/mcp/connect_code")) {
+		es->set_setting("network/mcp/connect_code", String());
+	}
 	// Hide-notch toggle (Editor Settings: android/hide_display_cutout, default ON).
 	notch_hider_register_settings();
 	notch_hider_apply();
@@ -346,6 +436,10 @@ void McpServer::register_editor_settings() {
 	es->add_property_hint(PropertyInfo(Variant::INT, "network/mcp/bind_mode", PROPERTY_HINT_ENUM, "LAN (bisa diakses dari perangkat lain),Hanya Localhost"));
 	es->add_property_hint(PropertyInfo(Variant::INT, "network/mcp/port", PROPERTY_HINT_RANGE, "1,65535,1"));
 	es->add_property_hint(PropertyInfo(Variant::INT, "network/mcp/log_level", PROPERTY_HINT_ENUM, "Diam,Hanya koneksi,Semua"));
+	es->add_property_hint(PropertyInfo(Variant::STRING, "network/mcp/token", PROPERTY_HINT_PASSWORD, "", PROPERTY_USAGE_DEFAULT, "Bearer token opsional. Wajib untuk akses publik."));
+	es->add_property_hint(PropertyInfo(Variant::BOOL, "network/mcp/public_tunnel", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT, "Buka tunnel publik + daftar ke relay permanen"));
+	es->add_property_hint(PropertyInfo(Variant::STRING, "network/mcp/relay_url", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT, "Base URL relay MCP"));
+	es->add_property_hint(PropertyInfo(Variant::STRING, "network/mcp/connect_code", PROPERTY_HINT_PASSWORD, "", PROPERTY_USAGE_DEFAULT, "Kode permanen URL relay. Dibuat otomatis jika kosong."));
 	// The MCP server never auto-starts on launch. Keep the poll connected so
 	// enabling/disabling the setting takes effect immediately without a restart.
 	McpServer *s = McpServer::get_singleton();
@@ -373,6 +467,18 @@ void McpServer::_update_from_settings() {
 		}
 		if (!es->has_setting("network/mcp/log_level")) {
 			es->set_setting("network/mcp/log_level", 2);
+		}
+		if (!es->has_setting("network/mcp/token")) {
+			es->set_setting("network/mcp/token", String());
+		}
+		if (!es->has_setting("network/mcp/public_tunnel")) {
+			es->set_setting("network/mcp/public_tunnel", false);
+		}
+		if (!es->has_setting("network/mcp/relay_url")) {
+			es->set_setting("network/mcp/relay_url", "https://godot-mcp-relay.vercel.app");
+		}
+		if (!es->has_setting("network/mcp/connect_code")) {
+			es->set_setting("network/mcp/connect_code", String());
 		}
 	}
 }
@@ -642,7 +748,15 @@ void McpServer::_tick() {
 		int p = get_port();
 		int b = get_bind_mode();
 		int t = get_transport();
-		if (p != cfg_port || b != cfg_bind_mode || t != cfg_transport) {
+		bool pub = get_public_tunnel();
+		String relay = get_relay_url();
+		String code = get_connect_code();
+		String tok = get_token();
+		if (pub && tok.length() < 32) {
+			apply_config();
+			return;
+		}
+		if (p != cfg_port || b != cfg_bind_mode || t != cfg_transport || pub != cfg_public_tunnel || relay != cfg_relay_url || code != cfg_connect_code || tok != cfg_token) {
 			apply_config();
 			return;
 		}

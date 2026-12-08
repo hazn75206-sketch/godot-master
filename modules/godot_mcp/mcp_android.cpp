@@ -52,13 +52,23 @@ void mcp_android_notification_on() {
 	if (!cls) {
 		return;
 	}
-	jmethodID start = env->GetStaticMethodID(cls, "start", "(Landroid/content/Context;I)V");
+	jmethodID start = env->GetStaticMethodID(cls, "start", "(Landroid/content/Context;IZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
 	if (start) {
 		jobject activity = mcp_get_activity(env);
 		if (activity) {
 			McpServer *s = McpServer::get_singleton();
 			jint port = s ? (jint)s->get_port() : 8766;
-			env->CallStaticVoidMethod(cls, start, activity, port);
+			jboolean public_tunnel = (s && s->get_public_tunnel()) ? JNI_TRUE : JNI_FALSE;
+			String relay = s ? s->get_relay_url() : String();
+			String code = s ? s->get_connect_code() : String();
+			String token = s ? s->get_token() : String();
+			jstring relay_j = env->NewStringUTF(relay.utf8().get_data());
+			jstring code_j = env->NewStringUTF(code.utf8().get_data());
+			jstring token_j = env->NewStringUTF(token.utf8().get_data());
+			env->CallStaticVoidMethod(cls, start, activity, port, public_tunnel, relay_j, code_j, token_j);
+			env->DeleteLocalRef(relay_j);
+			env->DeleteLocalRef(code_j);
+			env->DeleteLocalRef(token_j);
 			mcp_jni_ready = true;
 		}
 	}
