@@ -312,9 +312,11 @@ final class McpTunnel {
 
 				InputStream localIn = local.getInputStream();
 				OutputStream remoteOut = remote.getOutputStream();
+				final Socket remoteConn = remote;
+				final Socket localConn = local;
 
-				Thread up = new Thread(() -> pipe(remoteIn, localOut, local, myGeneration), "mcp-tunnel-up");
-				Thread down = new Thread(() -> pipe(localIn, remoteOut, remote, myGeneration), "mcp-tunnel-down");
+				Thread up = new Thread(() -> pipe(remoteIn, localOut, localConn, myGeneration), "mcp-tunnel-up");
+				Thread down = new Thread(() -> pipe(localIn, remoteOut, remoteConn, myGeneration), "mcp-tunnel-down");
 				up.start();
 				down.start();
 				up.join();
