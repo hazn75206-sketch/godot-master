@@ -307,7 +307,7 @@ void MCPHttpServer::_handle_http(Connection *p_conn) {
 			if (mcp_method == "initialize") {
 				String requested_version = p_conn->headers.get("mcp-protocol-version", String());
 				if (requested_version.is_empty() || requested_version == "2026-07-28") {
-					requested_version = "2025-11-25";
+					requested_version = "2025-06-18";
 				}
 				params["protocolVersion"] = requested_version;
 				params["capabilities"] = Dictionary();

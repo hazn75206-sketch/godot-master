@@ -499,25 +499,6 @@ Variant McpServer::_handle_request(const String &p_session_id, const Variant &p_
 	Variant id = msg.get("id", Variant());
 	Dictionary params = msg.get("params", Dictionary());
 
-	if (method == "server/discover") {
-		// This server implements the stateful 2025 lifecycle. Advertise that
-		// explicitly so clients probing the 2026 stateless era can fall back.
-		Dictionary capabilities;
-		capabilities["tools"] = Dictionary{ { "listChanged", true } };
-		capabilities["resources"] = Dictionary{};
-		Dictionary result;
-		result["supportedVersions"] = Array{ "2025-11-25" };
-		result["capabilities"] = capabilities;
-		result["ttlMs"] = 0;
-		result["cacheScope"] = "PRIVATE";
-		Dictionary server_info;
-		server_info["name"] = server_name;
-		server_info["version"] = server_version;
-		Dictionary meta;
-		meta["io.modelcontextprotocol/serverInfo"] = server_info;
-		return Dictionary{ { "jsonrpc", "2.0" }, { "id", id }, { "result", result }, { "_meta", meta } };
-	}
-
 	if (method == "initialize") {
 		String client_name = "unknown";
 		String client_version = "";
@@ -526,9 +507,9 @@ Variant McpServer::_handle_request(const String &p_session_id, const Variant &p_
 			client_name = ci.get("name", "unknown");
 			client_version = ci.get("version", "");
 		}
-		String proto = params.get("protocolVersion", "2025-11-25");
-		if (proto == "2026-07-28" || proto.is_empty()) {
-			proto = "2025-11-25";
+		String proto = params.get("protocolVersion", "2025-06-18");
+		if (proto != "2025-06-18" && proto != "2025-03-26" && proto != "2024-11-05") {
+			proto = "2025-06-18";
 		}
 		String sid = p_session_id;
 		if (sid.is_empty()) {
@@ -550,12 +531,12 @@ Variant McpServer::_handle_request(const String &p_session_id, const Variant &p_
 			mcp_log_append(vformat("%sGodot MCP: klien '%s %s' terhubung (session %s, protocol %s%s)", _mcp_stamp(), client_name, client_version, sid, proto, from));
 		}
 		Dictionary caps;
-		caps["tools"] = Dictionary{ { "listChanged", true } };
-		caps["logging"] = Dictionary{};
+		caps["tools"] = Dictionary{ { "listChanged", false } };
 		Dictionary result;
 		result["protocolVersion"] = proto;
 		result["capabilities"] = caps;
-		result["serverInfo"] = Dictionary{ { "name", server_name }, { "version", server_version } };
+		result["serverInfo"] = Dictionary{ { "name", server_name }, { "title", "Godot" }, { "version", server_version } };
+		result["instructions"] = "Godot editor MCP server. Use tools/list to discover the available editor tools.";
 		Dictionary d;
 		d["jsonrpc"] = "2.0";
 		d["id"] = id;
