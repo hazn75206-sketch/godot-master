@@ -328,6 +328,25 @@ Variant McpServer::_handle_request(const String &p_session_id, const Variant &p_
 	Variant id = msg.get("id", Variant());
 	Dictionary params = msg.get("params", Dictionary());
 
+	if (method == "server/discover") {
+		// This server implements the stateful 2025 lifecycle. Advertise that
+		// explicitly so clients probing the 2026 stateless era can fall back.
+		Dictionary capabilities;
+		capabilities["tools"] = Dictionary{ { "listChanged", true } };
+		capabilities["resources"] = Dictionary{};
+		Dictionary result;
+		result["supportedVersions"] = Array{ "2025-11-25" };
+		result["capabilities"] = capabilities;
+		result["ttlMs"] = 0;
+		result["cacheScope"] = "PRIVATE";
+		Dictionary server_info;
+		server_info["name"] = server_name;
+		server_info["version"] = server_version;
+		Dictionary meta;
+		meta["io.modelcontextprotocol/serverInfo"] = server_info;
+		return Dictionary{ { "jsonrpc", "2.0" }, { "id", id }, { "result", result }, { "_meta", meta } };
+	}
+
 	if (method == "initialize") {
 		String client_name = "unknown";
 		String client_version = "";
@@ -336,7 +355,10 @@ Variant McpServer::_handle_request(const String &p_session_id, const Variant &p_
 			client_name = ci.get("name", "unknown");
 			client_version = ci.get("version", "");
 		}
-		String proto = params.get("protocolVersion", "2024-11-05");
+		String proto = params.get("protocolVersion", "2025-11-25");
+		if (proto == "2026-07-28" || proto.is_empty()) {
+			proto = "2025-11-25";
+		}
 		String sid = p_session_id;
 		if (sid.is_empty()) {
 			sid = _new_session_id();
