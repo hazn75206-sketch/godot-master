@@ -489,6 +489,17 @@ String McpServer::_new_session_id() {
 	return id.to_lower();
 }
 
+static Variant _mcp_normalize_json_id(const Variant &p_id) {
+	if (p_id.get_type() == Variant::FLOAT) {
+		double value = p_id;
+		int64_t integer = (int64_t)value;
+		if ((double)integer == value) {
+			return integer;
+		}
+	}
+	return p_id;
+}
+
 Variant McpServer::_handle_request(const String &p_session_id, const Variant &p_message, bool &r_broadcast_session, String &r_created_session, const String &p_peer_ip) {
 	r_broadcast_session = false;
 	if (p_message.get_type() != Variant::DICTIONARY) {
@@ -496,7 +507,7 @@ Variant McpServer::_handle_request(const String &p_session_id, const Variant &p_
 	}
 	Dictionary msg = p_message;
 	String method = msg.get("method", String());
-	Variant id = msg.get("id", Variant());
+	Variant id = _mcp_normalize_json_id(msg.get("id", Variant()));
 	Dictionary params = msg.get("params", Dictionary());
 
 	if (method == "initialize") {
