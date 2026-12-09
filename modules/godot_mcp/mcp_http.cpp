@@ -287,52 +287,17 @@ bool MCPHttpServer::_check_auth(Connection *p_conn) {
 
 void MCPHttpServer::_handle_http(Connection *p_conn) {
 	if (p_conn->method == "GET") {
-		// Anthropic hosted connectors probe MCP endpoints with GET + Mcp-Method
-		// instead of a JSON-RPC POST. Accept this compatibility handshake.
-		String mcp_method = p_conn->headers.get("mcp-method", String());
-		if (!mcp_method.is_empty()) {
-			if (!_check_auth(p_conn)) {
-				_send_response(p_conn, 401, "application/json", "{\"error\":\"unauthorized\"}", "");
-				return;
-			}
-			if (owner->get_log_level() >= 2) {
-				print_line(vformat("Godot MCP: GET %s Mcp-Method %s", p_conn->path, mcp_method));
-				mcp_log_append(vformat("Godot MCP: GET %s Mcp-Method %s", p_conn->path, mcp_method));
-			}
-			Dictionary request;
-			request["jsonrpc"] = "2.0";
-			request["id"] = Variant();
-			request["method"] = mcp_method;
-			Dictionary params;
-			if (mcp_method == "initialize") {
-				String requested_version = p_conn->headers.get("mcp-protocol-version", String());
-				if (requested_version.is_empty() || requested_version == "2026-07-28") {
-					requested_version = "2025-06-18";
-				}
-				params["protocolVersion"] = requested_version;
-				params["capabilities"] = Dictionary();
-				params["clientInfo"] = Dictionary{ { "name", "Anthropic" }, { "version", "remote" } };
-			}
-			request["params"] = params;
-			bool broadcast = false;
-			String created;
-			Dictionary response = owner->handle_jsonrpc(p_conn->headers.get("mcp-session-id", String()), request, broadcast, created);
-			String extra;
-			if (!created.is_empty()) {
-				extra += "Mcp-Session-Id: " + created + "\r\n";
-			}
-			if (!owner->protocol_version.is_empty()) {
-				extra += "MCP-Protocol-Version: " + owner->protocol_version + "\r\n";
-			}
-			_send_response(p_conn, 200, "application/json", JSON::stringify(response), extra);
+		// Rustudio-compatible MCP transport: POST-only on /mcp. Returning 405
+		// tells Claude/Anthropic there is no receive stream, so it stays on the
+		// plain JSON-RPC request/response path that works through the relay.
+		if (p_conn->path == "/mcp") {
+			_send_response(p_conn, 405, "application/json", "{\"error\":\"Method Not Allowed\"}", "Allow: POST, DELETE\r\n");
 			return;
 		}
-		// Streamable HTTP: clients open the SSE receive-stream with GET on the
-		// MCP endpoint itself (path /mcp). GET /sse is kept as a legacy alias.
-		if (p_conn->path == "/mcp" || p_conn->path == "/sse" || (p_conn->path == "/" && String(p_conn->headers.get("accept", String())).contains("text/event-stream"))) {
-			// Streamable HTTP serves the SSE receive-stream on GET /mcp.
-			// GET /sse is the legacy SSE transport. Each is gated by the
-			// mcp/transport setting: 0 both, 1 streamable only, 2 SSE only.
+		// GET /sse is kept only as a legacy alias for local SSE clients.
+		if (p_conn->path == "/sse") {
+			// GET /sse is gated by the mcp/transport setting: 0 both, 1
+			// streamable only, 2 SSE only.
 			bool sse_allowed;
 			if (p_conn->path == "/mcp") {
 				sse_allowed = owner->get_transport() != 2;
@@ -402,7 +367,7 @@ void MCPHttpServer::_handle_http(Connection *p_conn) {
 		}
 
 		if (p_conn->path == "/") {
-			String body = "Server MCP Godot berjalan di port " + itos(port) + ".\nEndpoint:\n  POST /mcp (streamable HTTP)\n  GET /mcp (SSE stream)\n  GET /sse (SSE)\n";
+			String body = "Server MCP Godot berjalan di port " + itos(port) + ".\nEndpoint:\n  POST /mcp (JSON-RPC)\n  GET /mcp (405, no receive stream)\n  GET /sse (legacy SSE)\n";
 			_send_response(p_conn, 200, "text/plain", body, "");
 			return;
 		}

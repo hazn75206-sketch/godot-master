@@ -23,11 +23,13 @@
 #include "core/io/json.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/editor_interface.h"
+#include "editor/editor_data.h"
 #include "editor/settings/editor_settings.h"
 #include "mcp_server.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "scene/3d/node_3d.h"
+#include "scene/3d/camera_3d.h"
 #include "scene/3d/visual_instance_3d.h"
 #include "scene/resources/packed_scene.h"
 #include "editor/scene/3d/node_3d_editor_plugin.h"
@@ -41,6 +43,7 @@
 #include "core/templates/list.h"
 #include "modules/gdscript/gdscript.h"
 
+#include <functional>
 #include <mutex>
 #include <vector>
 
@@ -2528,10 +2531,819 @@ static Variant _tool_class_ref(const Dictionary &p_args) {
 	return mcp_tool_ret_text(out);
 }
 
+static Vector3 _mcp_vec3_from(const Variant &p_value, const Vector3 &p_fallback) {
+	if (p_value.get_type() == Variant::ARRAY) {
+		Array a = p_value;
+		if (a.size() >= 3) {
+			return Vector3(a[0], a[1], a[2]);
+		}
+	}
+	if (p_value.get_type() == Variant::DICTIONARY) {
+		Dictionary d = p_value;
+		return Vector3(d.get("x", p_fallback.x), d.get("y", p_fallback.y), d.get("z", p_fallback.z));
+	}
+	return p_fallback;
+}
+
+static Array _mcp_vec3_to_array(const Vector3 &p_v) {
+	Array a;
+	a.append(p_v.x);
+	a.append(p_v.y);
+	a.append(p_v.z);
+	return a;
+}
+
+static String _mcp_unique_child_name(Node *p_parent, const String &p_base) {
+	String base = p_base.strip_edges();
+	if (base.is_empty()) {
+		base = "Node";
+	}
+	String name = base;
+	int suffix = 1;
+	while (p_parent->has_node(NodePath(name))) {
+		suffix++;
+		name = base + "_" + itos(suffix);
+	}
+	return name;
+}
+
+static void _mcp_collect_nodes(Node *p_node, const String &p_class, int p_limit, Array &r_out) {
+	if (!p_node || (p_limit > 0 && (int)r_out.size() >= p_limit)) {
+		return;
+	}
+	if (p_class.is_empty() || p_node->is_class(p_class)) {
+		Dictionary d;
+		d["path"] = _scene_rel_path(p_node);
+		d["name"] = String(p_node->get_name());
+		d["class"] = p_node->get_class();
+		r_out.append(d);
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		if (p_limit > 0 && (int)r_out.size() >= p_limit) {
+			break;
+		}
+		_mcp_collect_nodes(p_node->get_child(i), p_class, p_limit, r_out);
+	}
+}
+
+static bool _mcp_collect_aabb(Node *p_node, AABB &r_box) {
+	if (!p_node) {
+		return false;
+	}
+	bool has = false;
+	VisualInstance3D *vi = Object::cast_to<VisualInstance3D>(p_node);
+	if (vi) {
+		AABB box = vi->get_global_transform().xform(vi->get_aabb());
+		r_box = has ? r_box.merge(box) : box;
+		has = true;
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		AABB child_box;
+		if (_mcp_collect_aabb(p_node->get_child(i), child_box)) {
+			r_box = has ? r_box.merge(child_box) : child_box;
+			has = true;
+		}
+	}
+	return has;
+}
+
+static void _mcp_count_classes(Node *p_node, const String &p_class, Dictionary &r_counts, int &r_total, int &r_matching) {
+	if (!p_node) {
+		return;
+	}
+	r_total++;
+	String cls = p_node->get_class();
+	int count = r_counts.has(cls) ? (int)r_counts[cls] : 0;
+	r_counts[cls] = count + 1;
+	if (!p_class.is_empty() && p_node->is_class(p_class)) {
+		r_matching++;
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_mcp_count_classes(p_node->get_child(i), p_class, r_counts, r_total, r_matching);
+	}
+}
+
+static void _mcp_collect_scripts(Node *p_node, int p_limit, Array &r_out) {
+	if (!p_node || (p_limit > 0 && (int)r_out.size() >= p_limit)) {
+		return;
+	}
+	Ref<Script> scr = p_node->get_script();
+	if (scr.is_valid()) {
+		Dictionary d;
+		d["path"] = _scene_rel_path(p_node);
+		d["name"] = String(p_node->get_name());
+		d["class"] = p_node->get_class();
+		d["script"] = scr->get_path();
+		r_out.append(d);
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		if (p_limit > 0 && (int)r_out.size() >= p_limit) {
+			break;
+		}
+		_mcp_collect_scripts(p_node->get_child(i), p_limit, r_out);
+	}
+}
+
+static void _mcp_collect_group(Node *p_node, const StringName &p_group, int p_limit, Array &r_out) {
+	if (!p_node || (p_limit > 0 && (int)r_out.size() >= p_limit)) {
+		return;
+	}
+	if (p_node->is_in_group(p_group)) {
+		Dictionary d;
+		d["path"] = _scene_rel_path(p_node);
+		d["name"] = String(p_node->get_name());
+		d["class"] = p_node->get_class();
+		r_out.append(d);
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		if (p_limit > 0 && (int)r_out.size() >= p_limit) {
+			break;
+		}
+		_mcp_collect_group(p_node->get_child(i), p_group, p_limit, r_out);
+	}
+}
+
+static Variant _tool_selection_get(const Dictionary &p_args) {
+	EditorInterface *ei = EditorInterface::get_singleton();
+	if (!ei || !ei->get_selection()) {
+		return mcp_tool_ret_error("Editor selection tidak tersedia.");
+	}
+	List<Node *> selected = ei->get_selection()->get_full_selected_node_list();
+	Array paths;
+	Array nodes;
+	for (Node *n : selected) {
+		paths.append(_scene_rel_path(n));
+		Dictionary d;
+		d["path"] = _scene_rel_path(n);
+		d["name"] = String(n->get_name());
+		d["class"] = n->get_class();
+		nodes.append(d);
+	}
+	Dictionary out;
+	out["count"] = paths.size();
+	out["paths"] = paths;
+	out["nodes"] = nodes;
+	return mcp_tool_ret_json(out);
+}
+
+static Variant _tool_selection_set(const Dictionary &p_args) {
+	EditorInterface *ei = EditorInterface::get_singleton();
+	if (!ei || !ei->get_selection()) {
+		return mcp_tool_ret_error("Editor selection tidak tersedia.");
+	}
+	Array paths = p_args.get("paths", Array());
+	EditorSelection *selection = ei->get_selection();
+	selection->clear();
+	Array missing;
+	int count = 0;
+	for (int i = 0; i < paths.size(); i++) {
+		String path = paths[i];
+		Node *node = _resolve_node(path);
+		if (!node) {
+			missing.append(path);
+			continue;
+		}
+		selection->add_node(node);
+		count++;
+	}
+	selection->update();
+	Dictionary out;
+	out["selected"] = count;
+	out["missing"] = missing;
+	return mcp_tool_ret_json(out);
+}
+
+static Variant _tool_selection_clear(const Dictionary &p_args) {
+	EditorInterface *ei = EditorInterface::get_singleton();
+	if (!ei || !ei->get_selection()) {
+		return mcp_tool_ret_error("Editor selection tidak tersedia.");
+	}
+	ei->get_selection()->clear();
+	ei->get_selection()->update();
+	return mcp_tool_ret_text("Selection dibersihkan.");
+}
+
+static Variant _tool_camera_get(const Dictionary &p_args) {
+	Node3DEditor *editor3d = Node3DEditor::get_singleton();
+	Node3DEditorViewport *viewport = editor3d ? editor3d->get_editor_viewport(0) : nullptr;
+	Camera3D *camera = viewport ? viewport->get_camera_3d() : nullptr;
+	if (!camera) {
+		return mcp_tool_ret_error("Kamera viewport 3D editor tidak tersedia.");
+	}
+	Vector3 rot = camera->get_global_rotation();
+	Dictionary out;
+	out["position"] = _mcp_vec3_to_array(camera->get_global_position());
+	out["yaw"] = Math::rad_to_deg(rot.y);
+	out["pitch"] = Math::rad_to_deg(rot.x);
+	out["roll"] = Math::rad_to_deg(rot.z);
+	out["fov"] = camera->get_fov();
+	return mcp_tool_ret_json(out);
+}
+
+static Variant _tool_camera_set(const Dictionary &p_args) {
+	Node3DEditor *editor3d = Node3DEditor::get_singleton();
+	Node3DEditorViewport *viewport = editor3d ? editor3d->get_editor_viewport(0) : nullptr;
+	Camera3D *camera = viewport ? viewport->get_camera_3d() : nullptr;
+	if (!camera) {
+		return mcp_tool_ret_error("Kamera viewport 3D editor tidak tersedia.");
+	}
+	if (p_args.has("position")) {
+		camera->set_global_position(_mcp_vec3_from(p_args["position"], camera->get_global_position()));
+	}
+	Vector3 rot = camera->get_global_rotation();
+	float yaw = p_args.has("yaw") ? (float)p_args["yaw"] : Math::rad_to_deg(rot.y);
+	float pitch = p_args.has("pitch") ? (float)p_args["pitch"] : Math::rad_to_deg(rot.x);
+	float roll = p_args.has("roll") ? (float)p_args["roll"] : Math::rad_to_deg(rot.z);
+	camera->set_global_rotation(Vector3(Math::deg_to_rad(pitch), Math::deg_to_rad(yaw), Math::deg_to_rad(roll)));
+	if (p_args.has("fov")) {
+		camera->set_fov(CLAMP((float)p_args["fov"], 1.0f, 179.0f));
+	}
+	if (viewport) {
+		viewport->queue_redraw();
+	}
+	return _tool_camera_get(p_args);
+}
+
+static Variant _tool_script_edit(const Dictionary &p_args) {
+	String path = _mcp_resolve_uid_path(p_args.get("path", String()));
+	String op = String(p_args.get("op", "append")).to_lower();
+	if (path.is_empty()) {
+		return mcp_tool_ret_error("Argumen 'path' wajib diisi.");
+	}
+	if (!FileAccess::exists(path)) {
+		return mcp_tool_ret_error(vformat("Script tidak ditemukan: %s", path));
+	}
+	Ref<FileAccess> f = FileAccess::open(path, FileAccess::READ);
+	if (f.is_null()) {
+		return mcp_tool_ret_error(vformat("Tidak dapat membuka script: %s", path));
+	}
+	String content = f->get_as_text();
+	f->close();
+	String code = p_args.has("code") ? String(p_args["code"]) : String(p_args.get("text", String()));
+	if ((op == "append" || op == "prepend" || op == "insert") && code.is_empty()) {
+		return mcp_tool_ret_error("Argumen 'code' atau 'text' wajib diisi.");
+	}
+	int changed = 0;
+	if (op == "append") {
+		content += code;
+		changed = code.length();
+	} else if (op == "prepend") {
+		content = code + content;
+		changed = code.length();
+	} else if (op == "insert") {
+		Vector<String> lines = content.split("\n");
+		int line = CLAMP((int)p_args.get("line", 1), 1, lines.size() + 1);
+		lines.insert(line - 1, code);
+		content = String("\n").join(lines);
+		changed = code.length();
+	} else if (op == "delete") {
+		Vector<String> lines = content.split("\n");
+		int start = CLAMP((int)p_args.get("start_line", 1), 1, lines.size());
+		int end = CLAMP((int)p_args.get("end_line", start), 1, lines.size());
+		if (start > end) {
+			int tmp = start;
+			start = end;
+			end = tmp;
+		}
+		for (int i = end - 1; i >= start - 1; i--) {
+			lines.remove_at(i);
+		}
+		content = String("\n").join(lines);
+		changed = end - start + 1;
+	} else if (op == "replace") {
+		String find = p_args.get("find", String());
+		String replace = p_args.get("replace", String());
+		if (find.is_empty()) {
+			return mcp_tool_ret_error("Argumen 'find' wajib diisi.");
+		}
+		bool all = p_args.get("all", false);
+		int idx = 0;
+		while (true) {
+			int pos = content.find(find, idx);
+			if (pos == -1) {
+				break;
+			}
+			content = content.substr(0, pos) + replace + content.substr(pos + find.length());
+			idx = pos + replace.length();
+			changed++;
+			if (!all) {
+				break;
+			}
+		}
+		if (changed == 0) {
+			return mcp_tool_ret_error(vformat("Pola tidak ditemukan di %s", path));
+		}
+	} else {
+		return mcp_tool_ret_error("Op tidak dikenal: gunakan append|prepend|insert|delete|replace.");
+	}
+	Ref<FileAccess> w = FileAccess::open(path, FileAccess::WRITE);
+	if (w.is_null()) {
+		return mcp_tool_ret_error(vformat("Tidak dapat menulis script: %s", path));
+	}
+	w->store_string(content);
+	w->close();
+	_mcp_refresh_editor();
+	Dictionary out;
+	out["path"] = path;
+	out["op"] = op;
+	out["changed"] = changed;
+	out["bytes"] = content.utf8().length();
+	return mcp_tool_ret_json(out);
+}
+
+static Variant _tool_node_set_properties(const Dictionary &p_args) {
+	EditorInterface *ei = EditorInterface::get_singleton();
+	if (!ei) {
+		return mcp_tool_ret_error("EditorInterface tidak tersedia.");
+	}
+	Array paths = p_args.get("paths", Array());
+	String prop = p_args.get("property", String());
+	if (paths.is_empty() || prop.is_empty()) {
+		return mcp_tool_ret_error("Argumen 'paths' dan 'property' wajib diisi.");
+	}
+	Variant value = p_args.get("value", Variant());
+	std::vector<Node *> nodes;
+	Vector<String> concrete_props;
+	Vector<Variant> old_values;
+	Array missing;
+	for (int i = 0; i < paths.size(); i++) {
+		String path = paths[i];
+		Node *node = _resolve_node(path);
+		if (!node) {
+			missing.append(path);
+			continue;
+		}
+		String concrete;
+		if (!_resolve_property(node, prop, concrete)) {
+			missing.append(path + " (" + prop + ")");
+			continue;
+		}
+		bool ok = false;
+		Variant old = node->get(concrete, &ok);
+		if (!ok) {
+			missing.append(path + " (" + concrete + ")");
+			continue;
+		}
+		nodes.push_back(node);
+		concrete_props.push_back(concrete);
+		old_values.push_back(old);
+	}
+	if (nodes.empty()) {
+		return mcp_tool_ret_error(vformat("Tidak ada node/properti yang valid. Gagal: %s", JSON::stringify(missing)));
+	}
+	EditorUndoRedoManager *ur = ei->get_editor_undo_redo();
+	ur->create_action(vformat("MCP: set %s pada %d node", prop, (int)nodes.size()));
+	for (size_t i = 0; i < nodes.size(); i++) {
+		ur->add_do_method(nodes[i], "set", concrete_props[i], value);
+		ur->add_undo_method(nodes[i], "set", concrete_props[i], old_values[i]);
+	}
+	ur->commit_action();
+	Dictionary out;
+	out["updated"] = (int)nodes.size();
+	out["property"] = prop;
+	out["failed"] = missing;
+	return mcp_tool_ret_json(out);
+}
+
+static Variant _tool_node_rename_batch(const Dictionary &p_args) {
+	EditorInterface *ei = EditorInterface::get_singleton();
+	Node *root = _scene_root();
+	if (!ei || !root) {
+		return mcp_tool_ret_error("Tidak ada scene yang terbuka.");
+	}
+	Array paths = p_args.get("paths", Array());
+	if (paths.is_empty()) {
+		return mcp_tool_ret_error("Argumen 'paths' wajib diisi.");
+	}
+	String prefix = p_args.get("prefix", String());
+	String suffix = p_args.get("suffix", String());
+	String base_name = p_args.get("base_name", String());
+	std::vector<Node *> nodes;
+	Vector<String> old_names;
+	Vector<String> new_names;
+	Dictionary used;
+	Array missing;
+	for (int i = 0; i < paths.size(); i++) {
+		String path = paths[i];
+		Node *node = _resolve_node(path);
+		if (!node || node == root || !node->get_parent()) {
+			missing.append(path);
+			continue;
+		}
+		String old_name = String(node->get_name());
+		String next = prefix + (base_name.is_empty() ? old_name : base_name) + suffix;
+		if (next.is_empty()) {
+			next = old_name;
+		}
+		String unique = next;
+		int n = 1;
+		while (used.has(unique) || (unique != old_name && node->get_parent()->has_node(NodePath(unique)))) {
+			n++;
+			unique = next + "_" + itos(n);
+		}
+		used[unique] = true;
+		nodes.push_back(node);
+		old_names.push_back(old_name);
+		new_names.push_back(unique);
+	}
+	if (nodes.empty()) {
+		return mcp_tool_ret_error(vformat("Tidak ada node valid. Gagal: %s", JSON::stringify(missing)));
+	}
+	EditorUndoRedoManager *ur = ei->get_editor_undo_redo();
+	ur->create_action(vformat("MCP: rename %d node", (int)nodes.size()));
+	for (size_t i = 0; i < nodes.size(); i++) {
+		ur->add_do_method(nodes[i], "set_name", new_names[i]);
+		ur->add_undo_method(nodes[i], "set_name", old_names[i]);
+	}
+	ur->commit_action();
+	Array names_out;
+	for (const String &name : new_names) {
+		names_out.append(name);
+	}
+	Dictionary out;
+	out["renamed"] = (int)nodes.size();
+	out["names"] = names_out;
+	out["failed"] = missing;
+	return mcp_tool_ret_json(out);
+}
+
+static Variant _tool_node_clone_pattern(const Dictionary &p_args) {
+	EditorInterface *ei = EditorInterface::get_singleton();
+	Node *root = _scene_root();
+	if (!ei || !root) {
+		return mcp_tool_ret_error("Tidak ada scene yang terbuka.");
+	}
+	String path = p_args.get("path", String());
+	Node *src = _resolve_node(path);
+	if (!src || src == root) {
+		return mcp_tool_ret_error(vformat("Node tidak ditemukan: %s", path));
+	}
+	String parent_path = p_args.get("parent", String());
+	Node *parent = parent_path.is_empty() ? src->get_parent() : _resolve_node(parent_path);
+	if (!parent) {
+		return mcp_tool_ret_error("Parent tidak ditemukan.");
+	}
+	Node3D *src3d = Object::cast_to<Node3D>(src);
+	Transform3D base_tf;
+	Vector3 base_pos;
+	if (src3d) {
+		base_tf = parent->get_global_transform().affine_inverse() * src3d->get_global_transform();
+		base_pos = base_tf.origin;
+	}
+	String op = String(p_args.get("op", "array")).to_lower();
+	int count = CLAMP((int)p_args.get("count", 1), 1, 200);
+	Vector3 step = _mcp_vec3_from(p_args.get("step"), Vector3(1, 0, 0));
+	int rows = MAX(1, (int)p_args.get("rows", 1));
+	int cols = MAX(1, (int)p_args.get("cols", 1));
+	Vector3 spacing = _mcp_vec3_from(p_args.get("spacing"), Vector3(1, 0, 1));
+	Vector3 center = _mcp_vec3_from(p_args.get("center"), Vector3());
+	float radius = (float)p_args.get("radius", 1.0f);
+	Array created;
+	std::vector<Node *> duplicates;
+	Dictionary used_names;
+	EditorUndoRedoManager *ur = ei->get_editor_undo_redo();
+	ur->create_action(vformat("MCP: clone pola %s", op));
+	int total = op == "grid" ? rows * cols : count;
+	for (int i = 0; i < total && i < 200; i++) {
+		Node *dup = src->duplicate();
+		String unique = _mcp_unique_child_name(parent, String(src->get_name()) + "_copy");
+		int suffix = 1;
+		while (used_names.has(unique)) {
+			suffix++;
+			unique = String(src->get_name()) + "_copy_" + itos(suffix);
+		}
+		used_names[unique] = true;
+		dup->set_name(unique);
+		ur->add_do_method(parent, "add_child", dup, true);
+		ur->add_do_method(dup, "set_owner", root);
+		if (src3d) {
+			Transform3D tf = base_tf;
+			if (op == "grid") {
+				int gx = i % cols;
+				int gz = i / cols;
+				tf.origin = base_pos + Vector3(gx * spacing.x, 0.0f, gz * spacing.z);
+			} else if (op == "circle") {
+				float angle = Math::TAU * (float)i / (float)MAX(1, count);
+				tf.origin = center + Vector3(Math::cos(angle) * radius, 0.0f, Math::sin(angle) * radius);
+			} else {
+				tf.origin = base_pos + step * (float)i;
+			}
+			ur->add_do_method(dup, "set_transform", tf);
+		}
+		ur->add_undo_method(dup, "set_owner", (Object *)nullptr);
+		ur->add_undo_method(parent, "remove_child", dup);
+		duplicates.push_back(dup);
+	}
+	ur->commit_action();
+	for (size_t i = 0; i < duplicates.size(); i++) {
+		created.append(_scene_rel_path(duplicates[i]));
+	}
+	Dictionary out;
+	out["op"] = op;
+	out["count"] = created.size();
+	out["paths"] = created;
+	return mcp_tool_ret_json(out);
+}
+
+static Variant _tool_node_translate(const Dictionary &p_args) {
+	EditorInterface *ei = EditorInterface::get_singleton();
+	if (!ei) {
+		return mcp_tool_ret_error("EditorInterface tidak tersedia.");
+	}
+	Array paths = p_args.get("paths", Array());
+	if (paths.is_empty()) {
+		return mcp_tool_ret_error("Argumen 'paths' wajib diisi.");
+	}
+	Vector3 delta = _mcp_vec3_from(p_args.get("delta"), Vector3());
+	std::vector<Node3D *> nodes;
+	Vector<Vector3> old_positions;
+	Array missing;
+	for (int i = 0; i < paths.size(); i++) {
+		Node *n = _resolve_node(paths[i]);
+		Node3D *n3 = Object::cast_to<Node3D>(n);
+		if (!n3) {
+			missing.append(paths[i]);
+			continue;
+		}
+		nodes.push_back(n3);
+		old_positions.push_back(n3->get_global_position());
+	}
+	if (nodes.empty()) {
+		return mcp_tool_ret_error(vformat("Tidak ada Node3D valid. Gagal: %s", JSON::stringify(missing)));
+	}
+	EditorUndoRedoManager *ur = ei->get_editor_undo_redo();
+	ur->create_action(vformat("MCP: translate %d node", (int)nodes.size()));
+	for (size_t i = 0; i < nodes.size(); i++) {
+		ur->add_do_method(nodes[i], "set_global_position", old_positions[i] + delta);
+		ur->add_undo_method(nodes[i], "set_global_position", old_positions[i]);
+	}
+	ur->commit_action();
+	Dictionary out;
+	out["translated"] = (int)nodes.size();
+	out["failed"] = missing;
+	return mcp_tool_ret_json(out);
+}
+
+static Variant _tool_node_bounding_box(const Dictionary &p_args) {
+	Node *root = _scene_root();
+	if (!root) {
+		return mcp_tool_ret_error("Tidak ada scene yang terbuka.");
+	}
+	String path = p_args.get("path", String());
+	Node *start = path.is_empty() ? root : _resolve_node(path);
+	if (!start) {
+		return mcp_tool_ret_error(vformat("Node tidak ditemukan: %s", path));
+	}
+	AABB box;
+	if (!_mcp_collect_aabb(start, box)) {
+		return mcp_tool_ret_error("Tidak ada VisualInstance3D dengan AABB di subtree ini.");
+	}
+	Dictionary out;
+	out["path"] = _scene_rel_path(start);
+	out["min"] = _mcp_vec3_to_array(box.position);
+	out["max"] = _mcp_vec3_to_array(box.position + box.size);
+	out["center"] = _mcp_vec3_to_array(box.get_center());
+	out["size"] = _mcp_vec3_to_array(box.size);
+	return mcp_tool_ret_json(out);
+}
+
+static Variant _tool_node_find(const Dictionary &p_args) {
+	Node *root = _scene_root();
+	if (!root) {
+		return mcp_tool_ret_error("Tidak ada scene yang terbuka.");
+	}
+	String path = p_args.get("path", String());
+	Node *start = path.is_empty() ? root : _resolve_node(path);
+	if (!start) {
+		return mcp_tool_ret_error(vformat("Node tidak ditemukan: %s", path));
+	}
+	String cls = p_args.get("class", String());
+	int limit = (int)p_args.get("limit", 200);
+	Array nodes;
+	_mcp_collect_nodes(start, cls, limit, nodes);
+	Dictionary out;
+	out["class"] = cls;
+	out["count"] = nodes.size();
+	out["nodes"] = nodes;
+	return mcp_tool_ret_json(out);
+}
+
+static Variant _tool_node_count(const Dictionary &p_args) {
+	Node *root = _scene_root();
+	if (!root) {
+		return mcp_tool_ret_error("Tidak ada scene yang terbuka.");
+	}
+	String path = p_args.get("path", String());
+	Node *start = path.is_empty() ? root : _resolve_node(path);
+	if (!start) {
+		return mcp_tool_ret_error(vformat("Node tidak ditemukan: %s", path));
+	}
+	String cls = p_args.get("class", String());
+	Dictionary counts;
+	int total = 0;
+	int matching = 0;
+	_mcp_count_classes(start, cls, counts, total, matching);
+	Dictionary out;
+	out["total"] = total;
+	out["matching"] = cls.is_empty() ? total : matching;
+	out["class"] = cls;
+	out["class_counts"] = counts;
+	return mcp_tool_ret_json(out);
+}
+
+static Variant _tool_script_list(const Dictionary &p_args) {
+	Node *root = _scene_root();
+	if (!root) {
+		return mcp_tool_ret_error("Tidak ada scene yang terbuka.");
+	}
+	String path = p_args.get("path", String());
+	Node *start = path.is_empty() ? root : _resolve_node(path);
+	if (!start) {
+		return mcp_tool_ret_error(vformat("Node tidak ditemukan: %s", path));
+	}
+	int limit = (int)p_args.get("limit", 500);
+	Array scripts;
+	_mcp_collect_scripts(start, limit, scripts);
+	Dictionary out;
+	out["count"] = scripts.size();
+	out["scripts"] = scripts;
+	return mcp_tool_ret_json(out);
+}
+
+static Variant _tool_node_group(const Dictionary &p_args) {
+	String op = String(p_args.get("op", "")).to_lower();
+	String group = p_args.get("group", String());
+	if (op != "list" && group.is_empty()) {
+		return mcp_tool_ret_error("Argumen 'group' wajib diisi.");
+	}
+	if (op == "find") {
+		Node *root = _scene_root();
+		if (!root) {
+			return mcp_tool_ret_error("Tidak ada scene yang terbuka.");
+		}
+		String path = p_args.get("path", String());
+		Node *start = path.is_empty() ? root : _resolve_node(path);
+		if (!start) {
+			return mcp_tool_ret_error(vformat("Node tidak ditemukan: %s", path));
+		}
+		int limit = (int)p_args.get("limit", 200);
+		Array nodes;
+		_mcp_collect_group(start, StringName(group), limit, nodes);
+		Dictionary out;
+		out["group"] = group;
+		out["count"] = nodes.size();
+		out["nodes"] = nodes;
+		return mcp_tool_ret_json(out);
+	}
+	Node *node = _resolve_node(p_args.get("path", String()));
+	if (!node) {
+		return mcp_tool_ret_error(vformat("Node tidak ditemukan: %s", p_args.get("path", String())));
+	}
+	if (op == "add") {
+		node->add_to_group(StringName(group));
+		return mcp_tool_ret_text(vformat("Group '%s' ditambahkan ke %s", group, _scene_rel_path(node)));
+	}
+	if (op == "remove") {
+		node->remove_from_group(StringName(group));
+		return mcp_tool_ret_text(vformat("Group '%s' dihapus dari %s", group, _scene_rel_path(node)));
+	}
+	if (op == "list") {
+		List<Node::GroupInfo> groups;
+		node->get_groups(&groups);
+		Array names;
+		for (const Node::GroupInfo &gi : groups) {
+			names.append(String(gi.name));
+		}
+		Dictionary out;
+		out["path"] = _scene_rel_path(node);
+		out["groups"] = names;
+		return mcp_tool_ret_json(out);
+	}
+	return mcp_tool_ret_error("Op tidak dikenal: gunakan add|remove|list|find.");
+}
+
+static Variant _tool_scene_audit(const Dictionary &p_args) {
+	Node *root = _scene_root();
+	if (!root) {
+		return mcp_tool_ret_error("Tidak ada scene yang terbuka.");
+	}
+	String path = p_args.get("path", String());
+	Node *start = path.is_empty() ? root : _resolve_node(path);
+	if (!start) {
+		return mcp_tool_ret_error(vformat("Node tidak ditemukan: %s", path));
+	}
+	Dictionary counts;
+	int total = 0;
+	int matching = 0;
+	_mcp_count_classes(start, String(), counts, total, matching);
+	Array scripts;
+	_mcp_collect_scripts(start, 500, scripts);
+	int visual_count = 0;
+	int camera_count = 0;
+	std::function<void(Node *)> count_visual = [&](Node *n) {
+		if (!n) {
+			return;
+		}
+		if (Object::cast_to<VisualInstance3D>(n)) {
+			visual_count++;
+		}
+		if (Object::cast_to<Camera3D>(n)) {
+			camera_count++;
+		}
+		for (int i = 0; i < n->get_child_count(); i++) {
+			count_visual(n->get_child(i));
+		}
+	};
+	count_visual(start);
+	Dictionary out;
+	out["scene"] = start == root ? root->get_scene_file_path() : _scene_rel_path(start);
+	out["root"] = String(start->get_name());
+	out["node_count"] = total;
+	out["class_counts"] = counts;
+	out["script_count"] = scripts.size();
+	out["scripts"] = scripts;
+	out["visual_count"] = visual_count;
+	out["camera_count"] = camera_count;
+	return mcp_tool_ret_json(out);
+}
+
+static bool _mcp_schema_name_in(const String &p_name, const char *const *p_list, int p_count) {
+	for (int i = 0; i < p_count; i++) {
+		if (p_name == p_list[i]) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static Dictionary _schema_prop(const String &p_name) {
+	static const char *const booleans[] = {
+		"expand_instances", "recursive", "all", "json", "binary", "clear",
+		"dedup", "stack", "hide_gizmos", "save", "confirm", "stop_on_error",
+		"force", "overwrite", "append", "prepend", "include_instances",
+		"include_scripts", "dry_run", "delete_extra", "remember",
+		"discard_changes", "source_diffs", "skip", "pressed", "anchored",
+		"can_collide", "live", "activate", "create_if_missing", "selected",
+		"expanded", "reverse", "main_thread", "clear_selection",
+		"include_properties", "include_children", "enabled"
+	};
+	static const char *const integers[] = {
+		"limit", "since_msec", "max_width", "line", "start_line", "end_line",
+		"count", "rows", "cols", "max", "min", "index", "frame", "duration",
+		"fps", "timeout", "seconds", "amount", "max_results", "depth",
+		"max_lines", "max_chars"
+	};
+	static const char *const numbers[] = {
+		"x", "y", "z", "angle", "degrees", "yaw", "pitch", "roll", "fov",
+		"radius", "step", "weight", "ratio"
+	};
+	static const char *const string_arrays[] = {
+		"paths", "classes", "tags", "groups", "names", "args", "keys",
+		"members", "scripts", "nodes", "properties_list"
+	};
+	static const char *const object_arrays[] = {
+		"operations", "steps", "items", "entries", "changes"
+	};
+	static const char *const number_arrays[] = {
+		"position", "rotation", "delta", "spacing", "center", "color",
+		"size", "offset", "scale", "angles", "transform", "values_list"
+	};
+	static const char *const objects[] = {
+		"arguments", "properties", "params", "variables", "data", "values",
+		"options", "metadata", "settings", "overrides"
+	};
+
+	if (p_name == "value") {
+		return Dictionary();
+	}
+	if (_mcp_schema_name_in(p_name, booleans, (int)(sizeof(booleans) / sizeof(booleans[0])))) {
+		return Dictionary{ { "type", "boolean" } };
+	}
+	if (_mcp_schema_name_in(p_name, integers, (int)(sizeof(integers) / sizeof(integers[0])))) {
+		return Dictionary{ { "type", "integer" } };
+	}
+	if (_mcp_schema_name_in(p_name, numbers, (int)(sizeof(numbers) / sizeof(numbers[0])))) {
+		return Dictionary{ { "type", "number" } };
+	}
+	if (_mcp_schema_name_in(p_name, string_arrays, (int)(sizeof(string_arrays) / sizeof(string_arrays[0])))) {
+		return Dictionary{ { "type", "array" }, { "items", Dictionary{ { "type", "string" } } } };
+	}
+	if (_mcp_schema_name_in(p_name, object_arrays, (int)(sizeof(object_arrays) / sizeof(object_arrays[0])))) {
+		return Dictionary{ { "type", "array" }, { "items", Dictionary{ { "type", "object" } } } };
+	}
+	if (_mcp_schema_name_in(p_name, number_arrays, (int)(sizeof(number_arrays) / sizeof(number_arrays[0])))) {
+		return Dictionary{ { "type", "array" }, { "items", Dictionary{ { "type", "number" } } } };
+	}
+	if (_mcp_schema_name_in(p_name, objects, (int)(sizeof(objects) / sizeof(objects[0])))) {
+		return Dictionary{ { "type", "object" } };
+	}
+	return Dictionary{ { "type", "string" } };
+}
+
 static Dictionary _schema(bool p_required, const Vector<String> &p_props) {
 	Dictionary props;
 	for (const String &p : p_props) {
-		props[p] = Dictionary{ { "type", "string" } };
+		props[p] = _schema_prop(p);
 	}
 	Dictionary s;
 	s["type"] = "object";
@@ -2549,7 +3361,7 @@ static Dictionary _schema(bool p_required, const Vector<String> &p_props) {
 static Dictionary _schema_any(const Vector<String> &p_optional) {
 	Dictionary props;
 	for (const String &p : p_optional) {
-		props[p] = Dictionary{ { "type", "string" } };
+		props[p] = _schema_prop(p);
 	}
 	Dictionary s;
 	s["type"] = "object";
@@ -2560,10 +3372,10 @@ static Dictionary _schema_any(const Vector<String> &p_optional) {
 static Dictionary _schema_props(const Vector<String> &p_required, const Vector<String> &p_optional) {
 	Dictionary props;
 	for (const String &p : p_required) {
-		props[p] = Dictionary{ { "type", "string" } };
+		props[p] = _schema_prop(p);
 	}
 	for (const String &p : p_optional) {
-		props[p] = Dictionary{ { "type", "string" } };
+		props[p] = _schema_prop(p);
 	}
 	Dictionary s;
 	s["type"] = "object";
@@ -2668,6 +3480,24 @@ void mcp_register_tools(McpServer *p_server) {
 	p_server->register_tool("path_to_uid", "Path res:// -> UID cache. Args: path.", _schema(true, Vector<String>{ "path" }), _tool_path_to_uid);
 	p_server->register_tool("uid_to_path", "Cek UID terdaftar di UID cache. Args: uid.", _schema(true, Vector<String>{ "uid" }), _tool_uid_to_path);
 	p_server->register_tool("class_ref", "Introspeksi ClassDB: method/properti/sinyal/konstanta sebuah class. Args: class_name, member (methods|properties|signals|constants|all).", _schema(true, Vector<String>{ "class_name" }), _tool_class_ref);
+
+	// Rustudio-compatible generic editor tools.
+	p_server->register_tool("selection_get", "Ambil node yang sedang dipilih di editor. Args: tidak ada.", _schema_any(Vector<String>()), _tool_selection_get);
+	p_server->register_tool("selection_set", "Ganti selection editor dengan daftar path node. Args: paths (array string).", _schema(true, Vector<String>{ "paths" }), _tool_selection_set);
+	p_server->register_tool("selection_clear", "Kosongkan selection editor. Args: tidak ada.", _schema_any(Vector<String>()), _tool_selection_clear);
+	p_server->register_tool("camera_get", "Baca kamera viewport 3D editor: position, yaw/pitch/roll derajat, fov. Args: tidak ada.", _schema_any(Vector<String>()), _tool_camera_get);
+	p_server->register_tool("camera_set", "Pindahkan kamera viewport 3D editor. Args: position [x,y,z], yaw, pitch, roll, fov.", _schema_any(Vector<String>{ "position", "yaw", "pitch", "roll", "fov" }), _tool_camera_set);
+	p_server->register_tool("script_edit", "Edit isi script tanpa menulis ulang seluruh file. Args: op (append|prepend|insert|delete|replace), path, code/text, line, start_line, end_line, find, replace, all.", _schema_props(Vector<String>{ "op", "path" }, Vector<String>{ "code", "text", "line", "start_line", "end_line", "find", "replace", "all" }), _tool_script_edit);
+	p_server->register_tool("node_set_properties", "Set satu properti pada banyak node dalam satu undo step. Args: paths, property, value.", _schema_props(Vector<String>{ "paths", "property" }, Vector<String>{ "value" }), _tool_node_set_properties);
+	p_server->register_tool("node_rename_batch", "Rename banyak node dengan prefix/suffix/base_name. Args: paths, prefix, suffix, base_name.", _schema_props(Vector<String>{ "paths" }, Vector<String>{ "prefix", "suffix", "base_name" }), _tool_node_rename_batch);
+	p_server->register_tool("node_clone_pattern", "Clone node dalam pola array/grid/circle. Args: path, op, count, step, rows, cols, spacing, center, radius, parent.", _schema_props(Vector<String>{ "path" }, Vector<String>{ "op", "count", "step", "rows", "cols", "spacing", "center", "radius", "parent" }), _tool_node_clone_pattern);
+	p_server->register_tool("node_translate", "Geser banyak Node3D dengan delta global. Args: paths, delta [x,y,z].", _schema(true, Vector<String>{ "paths", "delta" }), _tool_node_translate);
+	p_server->register_tool("node_bounding_box", "Hitung AABB global subtree VisualInstance3D. Args: path.", _schema_any(Vector<String>{ "path" }), _tool_node_bounding_box);
+	p_server->register_tool("node_find", "Cari node berdasarkan class di subtree. Args: path, class, limit.", _schema_any(Vector<String>{ "path", "class", "limit" }), _tool_node_find);
+	p_server->register_tool("node_count", "Hitung node dan class di subtree. Args: path, class.", _schema_any(Vector<String>{ "path", "class" }), _tool_node_count);
+	p_server->register_tool("script_list", "Daftar script yang terpasang pada node di subtree. Args: path, limit.", _schema_any(Vector<String>{ "path", "limit" }), _tool_script_list);
+	p_server->register_tool("node_group", "Kelola group Godot: op (add|remove|list|find), path, group, limit.", _schema_props(Vector<String>{ "op" }, Vector<String>{ "path", "group", "limit" }), _tool_node_group);
+	p_server->register_tool("scene_audit", "Audit scene: jumlah node/class/script/visual/camera. Args: path.", _schema_any(Vector<String>{ "path" }), _tool_scene_audit);
 }
 
 #endif // TOOLS_ENABLED
