@@ -2984,19 +2984,21 @@ static Variant _tool_node_clone_pattern(const Dictionary &p_args) {
 		return mcp_tool_ret_error("Parent tidak ditemukan.");
 	}
 	Node3D *src3d = Object::cast_to<Node3D>(src);
+	Node3D *parent3d = Object::cast_to<Node3D>(parent);
 	Transform3D base_tf;
 	Vector3 base_pos;
 	if (src3d) {
-		base_tf = parent->get_global_transform().affine_inverse() * src3d->get_global_transform();
+		Transform3D parent_gt = parent3d ? parent3d->get_global_transform() : Transform3D();
+		base_tf = parent_gt.affine_inverse() * src3d->get_global_transform();
 		base_pos = base_tf.origin;
 	}
 	String op = String(p_args.get("op", "array")).to_lower();
 	int count = CLAMP((int)p_args.get("count", 1), 1, 200);
-	Vector3 step = _mcp_vec3_from(p_args.get("step"), Vector3(1, 0, 0));
+	Vector3 step = _mcp_vec3_from(p_args.get("step", Variant()), Vector3(1, 0, 0));
 	int rows = MAX(1, (int)p_args.get("rows", 1));
 	int cols = MAX(1, (int)p_args.get("cols", 1));
-	Vector3 spacing = _mcp_vec3_from(p_args.get("spacing"), Vector3(1, 0, 1));
-	Vector3 center = _mcp_vec3_from(p_args.get("center"), Vector3());
+	Vector3 spacing = _mcp_vec3_from(p_args.get("spacing", Variant()), Vector3(1, 0, 1));
+	Vector3 center = _mcp_vec3_from(p_args.get("center", Variant()), Vector3());
 	float radius = (float)p_args.get("radius", 1.0f);
 	Array created;
 	std::vector<Node *> duplicates;
@@ -3054,7 +3056,7 @@ static Variant _tool_node_translate(const Dictionary &p_args) {
 	if (paths.is_empty()) {
 		return mcp_tool_ret_error("Argumen 'paths' wajib diisi.");
 	}
-	Vector3 delta = _mcp_vec3_from(p_args.get("delta"), Vector3());
+	Vector3 delta = _mcp_vec3_from(p_args.get("delta", Variant()), Vector3());
 	std::vector<Node3D *> nodes;
 	Vector<Vector3> old_positions;
 	Array missing;
