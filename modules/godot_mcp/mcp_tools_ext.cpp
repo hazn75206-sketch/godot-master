@@ -960,12 +960,9 @@ static Variant _tool_model_create_part(const Dictionary &p_args) {
 	part->set_name(name);
 	part->set_position(pos);
 	part->set_rotation_degrees(rot);
-	part->set_meta("mcp_shape", shape);
-	part->set_meta("mcp_size", size);
 
 	MeshInstance3D *mesh = memnew(MeshInstance3D);
 	mesh->set_name("Mesh");
-	mesh->set_mesh(_ext_make_mesh(shape, size));
 	part->add_child(mesh);
 
 	bool collision = p_args.get("collision", true);
@@ -974,10 +971,11 @@ static Variant _tool_model_create_part(const Dictionary &p_args) {
 		body->set_name("Body");
 		CollisionShape3D *col = memnew(CollisionShape3D);
 		col->set_name("Collision");
-		col->set_shape(_ext_make_shape(shape, size));
 		body->add_child(col);
 		part->add_child(body);
 	}
+
+	_ext_apply_shape(part, shape, size);
 
 	if (!_ext_add_node(parent, part, root, vformat("MCP: membuat part %s", name))) {
 		return mcp_tool_ret_error("Gagal menambahkan part.");
