@@ -259,7 +259,6 @@ abstract class BaseGodotEditor : GodotActivity(), GameMenuFragment.GameMenuListe
 	private val updatedCommandLineParams = ArrayList<String>()
 
 	private var changingOrientationAllowed = false
-	private var distractionFreeModeEnabled = false
 	private var activeWorkspace: String? = null
 	private var currentOrientation = Configuration.ORIENTATION_UNDEFINED
 
@@ -335,10 +334,7 @@ abstract class BaseGodotEditor : GodotActivity(), GameMenuFragment.GameMenuListe
 		setupGameMenuBar()
 
 		if (!isLargeScreen && !isNativeXRDevice(applicationContext) && godot?.isEditorHint() == true) {
-			// Lock the editor screen orientation to landscape on small screens.
-			changingOrientationAllowed = true
-			requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
-			changingOrientationAllowed = false
+			lockEditorLandscape()
 		}
 	}
 
@@ -1072,7 +1068,7 @@ abstract class BaseGodotEditor : GodotActivity(), GameMenuFragment.GameMenuListe
 		}
 
 		if (!isLargeScreen) {
-			toggleEditorOrientation()
+			lockEditorLandscape()
 		}
 	}
 
@@ -1098,18 +1094,17 @@ abstract class BaseGodotEditor : GodotActivity(), GameMenuFragment.GameMenuListe
 	}
 
 	override fun onDistractionFreeModeChanged(enabled: Boolean) {
-		distractionFreeModeEnabled = enabled
 		if (!isLargeScreen) {
-			toggleEditorOrientation()
+			// The phone editor is landscape-only, including distraction-free mode.
+			lockEditorLandscape()
 		}
 	}
 
-	private fun toggleEditorOrientation() {
-		if (distractionFreeModeEnabled) {
-			changingOrientationAllowed = true
-			requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER
-		} else if (changingOrientationAllowed) {
+	private fun lockEditorLandscape() {
+		changingOrientationAllowed = true
+		try {
 			requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+		} finally {
 			changingOrientationAllowed = false
 		}
 	}
