@@ -74,7 +74,6 @@
 #include "scene/resources/gradient.h"
 #include "scene/resources/immediate_mesh.h"
 #include "scene/resources/packed_scene.h"
-#include "servers/display/display_server.h"
 #include "servers/physics_3d/physics_server_3d_types.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -98,109 +97,6 @@ Node3DEditorSelectedItem::~Node3DEditorSelectedItem() {
 	if (sbox_instance_xray_offset.is_valid()) {
 		RenderingServer::get_singleton()->free_rid(sbox_instance_xray_offset);
 	}
-}
-
-Rect2 ViewportTouchJoystick::_base_rect() const {
-	const float radius = MIN(get_size().x, get_size().y) * 0.42f;
-	const Vector2 center = get_size() * 0.5f;
-	return Rect2(center - Vector2(radius, radius), Vector2(radius * 2.0f, radius * 2.0f));
-}
-
-void ViewportTouchJoystick::reset() {
-	active_touch = -1;
-	deflection = Vector2();
-	queue_redraw();
-}
-
-void ViewportTouchJoystick::_paint() {
-	const Rect2 base = _base_rect();
-	const Vector2 center = base.get_center();
-	const float radius = base.size.x * 0.5f;
-	const float knob_radius = radius * 0.27f;
-	const Vector2 knob = center + Vector2(deflection.x, -deflection.y) * radius * 0.62f;
-
-	draw_circle(center, radius, Color(0.08f, 0.10f, 0.14f, 0.34f));
-	draw_circle(center, radius, Color(0.55f, 0.70f, 0.95f, 0.55f), false, 2.0f);
-	draw_circle(center, radius * 0.70f, Color(0.55f, 0.70f, 0.95f, 0.18f), false, 1.0f);
-	draw_circle(knob, knob_radius, Color(0.24f, 0.62f, 0.95f, 0.85f));
-	draw_circle(knob, knob_radius, Color(0.82f, 0.92f, 1.0f, 0.8f), false, 1.5f);
-}
-
-void ViewportTouchJoystick::_notification(int p_what) {
-	switch (p_what) {
-		case NOTIFICATION_DRAW: {
-			_paint();
-		} break;
-		case NOTIFICATION_RESIZED:
-		case NOTIFICATION_THEME_CHANGED: {
-			queue_redraw();
-		} break;
-	}
-}
-
-void ViewportTouchJoystick::gui_input(const Ref<InputEvent> &p_event) {
-	const Rect2 base = _base_rect();
-	Ref<InputEventScreenTouch> touch = p_event;
-	if (touch.is_valid()) {
-		if (touch->is_pressed() && active_touch < 0 && base.has_point(touch->get_position())) {
-			active_touch = touch->get_index();
-			deflection = Vector2();
-			queue_redraw();
-			accept_event();
-		} else if (!touch->is_pressed() && active_touch == touch->get_index()) {
-			reset();
-			accept_event();
-		}
-		return;
-	}
-
-	Ref<InputEventScreenDrag> drag = p_event;
-	if (drag.is_valid() && drag->get_index() == active_touch) {
-		const Vector2 center = base.get_center();
-		const float radius = MAX(1.0f, base.size.x * 0.5f);
-		Vector2 value = (drag->get_position() - center) / radius;
-		if (value.length() > 1.0f) {
-			value = value.normalized();
-		}
-		deflection = Vector2(value.x, -value.y);
-		queue_redraw();
-		accept_event();
-		return;
-	}
-
-	Ref<InputEventMouseButton> mouse_button = p_event;
-	if (mouse_button.is_valid() && mouse_button->get_button_index() == MouseButton::LEFT) {
-		if (mouse_button->is_pressed() && active_touch < 0 && base.has_point(mouse_button->get_position())) {
-			active_touch = 1000;
-			deflection = Vector2();
-			queue_redraw();
-			accept_event();
-		} else if (!mouse_button->is_pressed() && active_touch == 1000) {
-			reset();
-			accept_event();
-		}
-		return;
-	}
-
-	Ref<InputEventMouseMotion> mouse_motion = p_event;
-	if (mouse_motion.is_valid() && active_touch == 1000) {
-		const Vector2 center = base.get_center();
-		const float radius = MAX(1.0f, base.size.x * 0.5f);
-		Vector2 value = (mouse_motion->get_position() - center) / radius;
-		if (value.length() > 1.0f) {
-			value = value.normalized();
-		}
-		deflection = Vector2(value.x, -value.y);
-		queue_redraw();
-		accept_event();
-	}
-}
-
-ViewportTouchJoystick::ViewportTouchJoystick() {
-	set_custom_minimum_size(Vector2(190, 190));
-	set_size(Vector2(190, 190));
-	set_mouse_filter(MOUSE_FILTER_STOP);
-	set_focus_mode(FOCUS_NONE);
 }
 
 void ViewportNavigationControl::_notification(int p_what) {
@@ -3399,9 +3295,6 @@ void Node3DEditorViewport::_notification(int p_what) {
 			set_physics_process(vp_visible);
 			if (!vp_visible) {
 				_reset_touch_navigation();
-				if (touch_joystick) {
-					touch_joystick->reset();
-				}
 			}
 
 			if (vp_visible) {
@@ -3420,11 +3313,9 @@ void Node3DEditorViewport::_notification(int p_what) {
 
 		case NOTIFICATION_RESIZED: {
 			callable_mp(this, &Node3DEditorViewport::update_transform_gizmo_view).call_deferred();
-			_update_touch_joystick_layout();
 		} break;
 
 		case NOTIFICATION_PROCESS: {
-			_process_touch_joystick();
 			if (ruler->is_inside_tree() && ruler_start_point->is_visible()) {
 				Vector3 start_pos = ruler_start_point->get_global_position();
 				Vector3 end_pos = ruler_end_point->get_global_position();
@@ -4086,7 +3977,6 @@ void Node3DEditorViewport::_notification(int p_what) {
 			}
 			if (EditorSettings::get_singleton()->check_changed_settings_in_group("interface/touchscreen")) {
 				_update_touch_navigation_visibility();
-				_update_touch_joystick_layout();
 			}
 		} break;
 	}
@@ -7095,58 +6985,9 @@ void Node3DEditorViewport::_reset_touch_navigation() {
 }
 
 void Node3DEditorViewport::_update_touch_navigation_visibility() {
-	if (!touch_joystick) {
-		return;
-	}
-	bool touch_available = DisplayServer::get_singleton()->is_touchscreen_available();
-	bool enabled = touch_available && bool(EDITOR_GET("interface/touchscreen/enable_3d_touch_navigation"));
-	bool show_joystick = enabled && bool(EDITOR_GET("interface/touchscreen/show_3d_touch_joystick"));
-	touch_joystick->set_visible(show_joystick);
-	if (!show_joystick) {
-		touch_joystick->reset();
-	}
-	if (!enabled) {
+	if (!bool(EDITOR_GET("interface/touchscreen/enable_3d_touch_navigation"))) {
 		_reset_touch_navigation();
 	}
-}
-
-void Node3DEditorViewport::_update_touch_joystick_layout() {
-	if (!touch_joystick || !surface) {
-		return;
-	}
-	const Size2 joystick_size = touch_joystick->get_custom_minimum_size();
-	const Size2 area = surface->get_size();
-	touch_joystick->set_size(joystick_size);
-	touch_joystick->set_position(Vector2(12, MAX(12.0f, area.y - joystick_size.y - 12.0f)));
-}
-
-void Node3DEditorViewport::_process_touch_joystick() {
-	if (!touch_joystick || !touch_joystick->is_visible() || !touch_joystick->is_active()) {
-		return;
-	}
-	Vector2 deflection = touch_joystick->get_deflection();
-	const float raw_length = deflection.length();
-	if (raw_length < 0.06f) {
-		return;
-	}
-	float response = CLAMP(raw_length, 0.0f, 1.0f);
-	response = 0.25f * response + 0.75f * response * response;
-	deflection = deflection.normalized() * response;
-
-	const float speed = MAX(2.0f, view_3d_controller->get_freelook_speed()) * 1.6f;
-	const Vector3 local_motion(deflection.x, 0.0f, -deflection.y);
-	Transform3D camera_transform = view_3d_controller->to_camera_transform();
-	const Vector3 world_motion = camera_transform.basis.xform(local_motion) * speed * get_process_delta_time();
-
-	View3DController::Cursor &cursor = view_3d_controller->cursor;
-	cursor.pos_x += world_motion.x;
-	cursor.pos_y += world_motion.y;
-	cursor.pos_z += world_motion.z;
-	cursor.eye_pos_x += world_motion.x;
-	cursor.eye_pos_y += world_motion.y;
-	cursor.eye_pos_z += world_motion.z;
-	_disable_follow_mode();
-	surface->queue_redraw();
 }
 
 bool Node3DEditorViewport::_handle_touch_navigation(const Ref<InputEvent> &p_event) {
@@ -7750,11 +7591,7 @@ Node3DEditorViewport::Node3DEditorViewport(Node3DEditor *p_spatial_editor, int p
 	view_3d_controller->connect("cursor_distance_scaled", callable_mp(this, &Node3DEditorViewport::_cursor_distance_scaled));
 	_update_view_3d_controller(true);
 
-	touch_joystick = memnew(ViewportTouchJoystick);
-	surface->add_child(touch_joystick);
-	touch_joystick->set_visible(false);
 	_update_touch_navigation_visibility();
-	_update_touch_joystick_layout();
 
 	_update_name();
 

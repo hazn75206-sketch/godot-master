@@ -143,27 +143,6 @@ public:
 	void set_viewport(Node3DEditorViewport *p_viewport);
 };
 
-class ViewportTouchJoystick : public Control {
-	GDCLASS(ViewportTouchJoystick, Control);
-
-	int active_touch = -1;
-	Vector2 deflection;
-
-	Rect2 _base_rect() const;
-	void _paint();
-
-protected:
-	void _notification(int p_what);
-	virtual void gui_input(const Ref<InputEvent> &p_event) override;
-
-public:
-	Vector2 get_deflection() const { return deflection; }
-	bool is_active() const { return active_touch >= 0; }
-	void reset();
-
-	ViewportTouchJoystick();
-};
-
 class Node3DEditorViewport : public Control {
 	GDCLASS(Node3DEditorViewport, Control);
 	friend class Node3DEditor;
@@ -328,7 +307,6 @@ private:
 	ViewportNavigationControl *position_control = nullptr;
 	ViewportNavigationControl *look_control = nullptr;
 	ViewportRotationControl *rotation_control = nullptr;
-	ViewportTouchJoystick *touch_joystick = nullptr;
 
 	HashMap<int, Vector2> touch_positions;
 	int touch_look_index = -1;
@@ -340,8 +318,6 @@ private:
 	bool touch_look_blocked = false;
 
 	void _update_touch_navigation_visibility();
-	void _update_touch_joystick_layout();
-	void _process_touch_joystick();
 	void _reset_touch_navigation();
 	bool _handle_touch_navigation(const Ref<InputEvent> &p_event);
 	Ref<Gradient> frame_time_gradient;
