@@ -47,6 +47,7 @@
 #include "scene/gui/video_stream_player.h"
 #include "scene/main/canvas_layer.h"
 #include "scene/main/node.h"
+#include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
 #include "scene/resources/3d/box_shape_3d.h"
 #include "scene/resources/3d/capsule_shape_3d.h"
@@ -925,14 +926,14 @@ static void _ext_apply_shape(Node *p_target, const String &p_shape, const Vector
 	}
 	MeshInstance3D *mesh = Object::cast_to<MeshInstance3D>(p_target);
 	if (!mesh) {
-		mesh = Object::cast_to<MeshInstance3D>(p_target->get_node_or_null("Mesh"));
+		mesh = Object::cast_to<MeshInstance3D>(p_target->get_node_or_null(NodePath("Mesh")));
 	}
 	if (mesh) {
 		mesh->set_mesh(_ext_make_mesh(shape, p_size));
 	}
 	CollisionShape3D *col = Object::cast_to<CollisionShape3D>(p_target);
 	if (!col) {
-		col = Object::cast_to<CollisionShape3D>(p_target->get_node_or_null("Body/Collision"));
+		col = Object::cast_to<CollisionShape3D>(p_target->get_node_or_null(NodePath("Body/Collision")));
 	}
 	if (col) {
 		col->set_shape(_ext_make_shape(shape, p_size));
@@ -998,7 +999,7 @@ static Variant _tool_model_create_part(const Dictionary &p_args) {
 	out["collision"] = collision;
 	out["mesh_path"] = _ext_rel_path(mesh);
 	if (collision) {
-		out["body_path"] = _ext_rel_path(part->get_node_or_null("Body"));
+		out["body_path"] = _ext_rel_path(part->get_node_or_null(NodePath("Body")));
 	}
 	return mcp_tool_ret_json(out);
 }
@@ -1198,11 +1199,11 @@ static Variant _tool_model_set_size(const Dictionary &p_args) {
 	}
 	MeshInstance3D *mesh = Object::cast_to<MeshInstance3D>(n);
 	if (!mesh) {
-		mesh = Object::cast_to<MeshInstance3D>(n->get_node_or_null("Mesh"));
+		mesh = Object::cast_to<MeshInstance3D>(n->get_node_or_null(NodePath("Mesh")));
 	}
 	CollisionShape3D *col = Object::cast_to<CollisionShape3D>(n);
 	if (!col) {
-		col = Object::cast_to<CollisionShape3D>(n->get_node_or_null("Body/Collision"));
+		col = Object::cast_to<CollisionShape3D>(n->get_node_or_null(NodePath("Body/Collision")));
 	}
 	EditorUndoRedoManager *ur = ei->get_editor_undo_redo();
 	ur->create_action("MCP: mengubah ukuran model");
@@ -1239,7 +1240,7 @@ static Variant _tool_model_set_collision(const Dictionary &p_args) {
 	}
 	Node *root = _ext_scene_root();
 	bool enabled = p_args.get("collision", true);
-	Node *body = n->get_node_or_null("Body");
+	Node *body = n->get_node_or_null(NodePath("Body"));
 	if (!enabled) {
 		if (!body) {
 			return mcp_tool_ret_text("Target tidak memiliki collision.");
@@ -1543,7 +1544,7 @@ static Variant _ext_assign_material_to_paths(const Array &p_paths, const Ref<Mat
 			}
 		}
 	}
-	if (geoms.empty()) {
+	if (geoms.is_empty()) {
 		return mcp_tool_ret_error(vformat("Tidak ada GeometryInstance3D pada target. Gagal: %s", JSON::stringify(missing)));
 	}
 	EditorUndoRedoManager *ur = ei->get_editor_undo_redo();
@@ -1619,7 +1620,7 @@ static Variant _tool_material_apply_preset(const Dictionary &p_args) {
 	mat->set_metallic(preset->metallic);
 	mat->set_roughness(preset->roughness);
 	if (preset->emission) {
-		mat->set_emission_enabled(true);
+		mat->set_feature(BaseMaterial3D::FEATURE_EMISSION, true);
 		mat->set_emission(preset->emission_color);
 		mat->set_emission_energy_multiplier(2.0f);
 	}
@@ -1669,7 +1670,7 @@ static Variant _tool_material_set_properties(const Dictionary &p_args) {
 		mat->set_roughness(props["roughness"]);
 	}
 	if (props.has("emission")) {
-		mat->set_emission_enabled(true);
+		mat->set_feature(BaseMaterial3D::FEATURE_EMISSION, true);
 		mat->set_emission(_ext_color(props["emission"], Color(1, 1, 1)));
 	}
 	if (props.has("emission_energy")) {
@@ -2207,7 +2208,8 @@ static Variant _tool_camera_frame_selection(const Dictionary &p_args) {
 	bool has = false;
 	for (int i = 0; i < selected.size(); i++) {
 		AABB b;
-		if (_ext_collect_aabb(selected[i], b)) {
+		Node *selected_node = Object::cast_to<Node>(selected[i]);
+		if (_ext_collect_aabb(selected_node, b)) {
 			box = has ? box.merge(b) : b;
 			has = true;
 		}

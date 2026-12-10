@@ -18,7 +18,6 @@ class McpTopBarPlugin : public EditorPlugin {
 
 protected:
 	void _notification(int p_what);
-	virtual void _process(double p_delta) override;
 
 public:
 	McpTopBarPlugin();

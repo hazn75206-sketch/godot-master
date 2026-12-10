@@ -55,20 +55,19 @@ void McpTopBarPlugin::_setup() {
 	_update_button();
 }
 
-void McpTopBarPlugin::_process(double p_delta) {
-	refresh_accum += p_delta;
-	if (refresh_accum < 0.5) {
-		return;
-	}
-	refresh_accum = 0.0;
-	_update_button();
-}
-
 void McpTopBarPlugin::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE:
 		case NOTIFICATION_READY: {
 			MessageQueue::get_singleton()->push_callable(callable_mp(this, &McpTopBarPlugin::_setup));
+		} break;
+		case NOTIFICATION_PROCESS: {
+			refresh_accum += get_process_delta_time();
+			if (refresh_accum < 0.5) {
+				break;
+			}
+			refresh_accum = 0.0;
+			_update_button();
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
 			set_process(false);
