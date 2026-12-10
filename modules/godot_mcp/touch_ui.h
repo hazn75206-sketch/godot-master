@@ -31,11 +31,11 @@ class TouchVirtualMouse : public Control {
 	void _send_motion(const Vector2 &p_delta);
 	void _send_click();
 	void _send_wheel(bool p_up);
+	void _paint();
 
 protected:
 	void _notification(int p_what);
 	virtual void gui_input(const Ref<InputEvent> &p_event) override;
-	virtual void _draw() override;
 
 public:
 	TouchVirtualMouse();
@@ -50,11 +50,11 @@ class TouchJoystick : public Control {
 
 	void _send_look(bool p_pressed);
 	void _send_look_motion(const Vector2 &p_delta);
+	void _paint();
 
 protected:
 	void _notification(int p_what);
 	virtual void gui_input(const Ref<InputEvent> &p_event) override;
-	virtual void _draw() override;
 
 public:
 	TouchJoystick();
@@ -96,9 +96,10 @@ class TouchUIOverlay : public Control {
 	TouchVirtualMouse *virtual_mouse = nullptr;
 	TouchJoystick *joystick = nullptr;
 
+	void _paint();
+
 protected:
 	void _notification(int p_what);
-	virtual void _draw() override;
 
 public:
 	TouchUIOverlay();

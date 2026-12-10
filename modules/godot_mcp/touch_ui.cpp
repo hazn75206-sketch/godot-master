@@ -137,9 +137,14 @@ void TouchVirtualMouse::_send_wheel(bool p_up) {
 
 void TouchVirtualMouse::_notification(int p_what) {
 	switch (p_what) {
-		case NOTIFICATION_THEME_CHANGED:
-		case NOTIFICATION_RESIZED: {
-			queue_redraw();
+			case NOTIFICATION_THEME_CHANGED:
+		case NOTIFICATION_RESIZED:
+		case NOTIFICATION_DRAW: {
+			if (p_what == NOTIFICATION_DRAW) {
+				_paint();
+			} else {
+				queue_redraw();
+			}
 		} break;
 	}
 }
@@ -214,7 +219,7 @@ void TouchVirtualMouse::gui_input(const Ref<InputEvent> &p_event) {
 	}
 }
 
-void TouchVirtualMouse::_draw() {
+void TouchVirtualMouse::_paint() {
 	const Color panel = Color(0.07f, 0.08f, 0.11f, 0.94f);
 	const Color border = Color(0.38f, 0.44f, 0.56f, 0.95f);
 	const Color pad = Color(0.12f, 0.14f, 0.19f, 0.96f);
@@ -284,8 +289,13 @@ void TouchJoystick::_send_look_motion(const Vector2 &p_delta) {
 void TouchJoystick::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_THEME_CHANGED:
-		case NOTIFICATION_RESIZED: {
-			queue_redraw();
+		case NOTIFICATION_RESIZED:
+		case NOTIFICATION_DRAW: {
+			if (p_what == NOTIFICATION_DRAW) {
+				_paint();
+			} else {
+				queue_redraw();
+			}
 		} break;
 	}
 }
@@ -324,7 +334,7 @@ void TouchJoystick::gui_input(const Ref<InputEvent> &p_event) {
 	}
 }
 
-void TouchJoystick::_draw() {
+void TouchJoystick::_paint() {
 	const Vector2 center = get_size() * 0.5f;
 	const float radius = get_size().x * 0.42f;
 	const Color ring = Color(0.25f, 0.55f, 0.85f, 0.35f);
@@ -586,7 +596,7 @@ bool TouchUIOverlay::is_joystick_enabled() const {
 	return joystick && joystick->is_visible();
 }
 
-void TouchUIOverlay::_draw() {
+void TouchUIOverlay::_paint() {
 	if (!is_virtual_mouse_enabled()) {
 		return;
 	}
@@ -605,6 +615,9 @@ void TouchUIOverlay::_notification(int p_what) {
 			if (is_virtual_mouse_enabled()) {
 				queue_redraw();
 			}
+		} break;
+		case NOTIFICATION_DRAW: {
+			_paint();
 		} break;
 		case NOTIFICATION_RESIZED: {
 			layout();
