@@ -8,17 +8,17 @@ AI agent bisa mengontrol editor dan membuat game: scene, node, script, run game,
 - **Transport**: Streamable HTTP (`POST /mcp`) dan SSE (`GET /sse` + `POST /messages`) — bisa dipilih lewat setting `network/mcp/transport`
 - **Jaringan**: pilihan `network/mcp/bind_mode` = LAN (`0.0.0.0`, IP di-generate otomatis) atau Localhost saja — URL siap pakai tampil di notifikasi & bisa disalin
 - **Tunnel publik native**: `network/mcp/public_tunnel` membuka localtunnel dari dalam aplikasi, lalu mendaftarkan URL ke relay permanen. Tidak butuh Termux atau binary eksternal.
-- **Auto-start (default OFF)**: aktifkan `network/mcp/enabled` di Editor > Editor Settings. Server aktif setelah project dibuka, bukan di Project Manager.
+- **Aktivasi cepat**: tombol **MCP ON / MCP OFF** di top bar editor (title bar, pola yang sama dengan Rustudio). Klik untuk langsung menyalakan/mematikan server. Setting `network/mcp/enabled` tetap tersedia di Editor > Editor Settings.
 - **Notifikasi Android**: "Server MCP hidup" + tombol **"Salin URL MCP"** dan **"Matikan server"**. URL yang disalin adalah URL relay permanen jika tunnel aktif.
 - **Token auth**: `network/mcp/token`; jika diisi, semua request wajib `Authorization: Bearer <token>`. Token dibuat otomatis saat tunnel publik pertama kali diaktifkan.
-- **MCP developer tools**: project info, filesystem access, scene hierarchy/editing, node property inspection, script creation/checking, resource validation, error/log diagnostics, run/stop game, screenshots, batch execution, dan `editor_mobile_info` untuk membaca ukuran layar, safe area, viewport, serta konfigurasi touchscreen Android. Tidak ada pembatasan grup tool; akses dikendalikan oleh token/URL.
+- **MCP developer tools**: project info, filesystem access **tanpa batas project** (path absolut selama diizinkan Android), modeling, material/lighting, camera, UI, scene hierarchy/editing, node property inspection, script creation/checking, resource validation, error/log diagnostics, run/stop game, screenshots, batch execution, dan `editor_mobile_info`. Tidak ada pembatasan grup tool; akses dikendalikan oleh token/URL.
 - **Notifikasi MCP ke client**: `notifications/scene_changed`, `notifications/game_started`, `notifications/game_stopped`
 
 ## Konfigurasi (Editor > Editor Settings, cari "mcp")
 
 | Setting | Default | Keterangan |
 |---|---|---|
-| `network/mcp/enabled` | `false` | aktif/tidak (server otomatis start setelah diaktifkan) |
+| `network/mcp/enabled` | `false` | aktif/tidak; juga bisa lewat tombol MCP di top bar |
 | `network/mcp/transport` | `0` (Both) | Both (Streamable HTTP + SSE), Streamable HTTP only, SSE only |
 | `network/mcp/bind_mode` | `0` (LAN) | LAN = akses dari perangkat lain; Localhost = `127.0.0.1` saja |
 | `network/mcp/port` | `8766` | port HTTP |

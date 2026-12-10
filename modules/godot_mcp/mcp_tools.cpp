@@ -3500,6 +3500,10 @@ void mcp_register_tools(McpServer *p_server) {
 	p_server->register_tool("script_list", "Daftar script yang terpasang pada node di subtree. Args: path, limit.", _schema_any(Vector<String>{ "path", "limit" }), _tool_script_list);
 	p_server->register_tool("node_group", "Kelola group Godot: op (add|remove|list|find), path, group, limit.", _schema_props(Vector<String>{ "op" }, Vector<String>{ "path", "group", "limit" }), _tool_node_group);
 	p_server->register_tool("scene_audit", "Audit scene: jumlah node/class/script/visual/camera. Args: path.", _schema_any(Vector<String>{ "path" }), _tool_scene_audit);
+
+	// Extended tools: unrestricted filesystem, modeling, materials/lighting,
+	// camera framing and the full UI toolkit.
+	mcp_register_ext_tools(p_server);
 }
 
 #endif // TOOLS_ENABLED
