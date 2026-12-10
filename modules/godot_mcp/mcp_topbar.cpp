@@ -97,7 +97,7 @@ void McpTopBarPlugin::_update_button() {
 	}
 	McpServer *server = McpServer::get_singleton();
 	if (!server) {
-		button->set_icon(status_off_texture);
+		button->set_button_icon(status_off_texture);
 		button->set_tooltip_text(TTRC("MCP tidak tersedia."));
 		button->set_accessibility_name(TTRC("MCP — Tidak tersedia"));
 		return;
@@ -105,7 +105,7 @@ void McpTopBarPlugin::_update_button() {
 	const bool running = server->is_running();
 	const String error = server->get_last_error();
 	const String state = running ? TTRC("Berjalan") : (!error.is_empty() ? TTRC("Error") : TTRC("Berhenti"));
-	button->set_icon(running ? status_on_texture : status_off_texture);
+	button->set_button_icon(running ? status_on_texture : status_off_texture);
 	button->set_tooltip_text(vformat("MCP — %s", state));
 	button->set_accessibility_name(vformat("MCP — %s", state));
 	if (popup && popup->is_visible()) {
@@ -137,8 +137,8 @@ void McpTopBarPlugin::_update_status() {
 	const String state = running ? TTRC("Berjalan") : (failed ? TTRC("Gagal berjalan") : TTRC("Berhenti"));
 	const Color state_color = running ? MCP_STATUS_GREEN : MCP_STATUS_RED;
 
-	if (status_dot) {
-		status_dot->set_texture(running ? status_on_texture : status_off_texture);
+	if (state_dot) {
+		state_dot->set_texture(running ? status_on_texture : status_off_texture);
 	}
 	if (status_label) {
 		status_label->set_text(state);
@@ -338,7 +338,7 @@ void McpTopBarPlugin::_setup() {
 	button->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
 	button->set_icon_alignment(HORIZONTAL_ALIGNMENT_LEFT);
 	button->set_expand_icon(false);
-	button->set_icon(status_off_texture);
+	button->set_button_icon(status_off_texture);
 	button->set_tooltip_text(TTRC("Menu MCP."));
 	button->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
 	button->add_theme_color_override("icon_normal_color", Color(1, 1, 1, 1));
@@ -421,12 +421,12 @@ void McpTopBarPlugin::_setup_popup() {
 
 	HBoxContainer *state_row = memnew(HBoxContainer);
 	state_row->add_theme_constant_override("separation", int(6 * EDSCALE));
-	status_dot = memnew(TextureRect);
-	status_dot->set_expand_mode(TextureRect::EXPAND_IGNORE_SIZE);
-	status_dot->set_stretch_mode(TextureRect::STRETCH_KEEP_ASPECT_CENTERED);
-	status_dot->set_custom_minimum_size(Size2(16, 16) * EDSCALE);
-	status_dot->set_texture(status_off_texture);
-	state_row->add_child(status_dot);
+	state_dot = memnew(TextureRect);
+	state_dot->set_expand_mode(TextureRect::EXPAND_IGNORE_SIZE);
+	state_dot->set_stretch_mode(TextureRect::STRETCH_KEEP_ASPECT_CENTERED);
+	state_dot->set_custom_minimum_size(Size2(16, 16) * EDSCALE);
+	state_dot->set_texture(status_off_texture);
+	state_row->add_child(state_dot);
 
 	status_label = memnew(Label);
 	status_label->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
@@ -447,7 +447,7 @@ void McpTopBarPlugin::_setup_popup() {
 	popup_content->add_child(toggle_button);
 
 	popup_content->add_child(memnew(HSeparator));
-	popup_content->add_child(_make_section_label(popup, TTRC("Koneksi")));
+	popup_content->add_child(_make_section_label(popup_content, TTRC("Koneksi")));
 
 	PanelContainer *endpoint_panel = memnew(PanelContainer);
 	VBoxContainer *endpoint_box = memnew(VBoxContainer);
@@ -475,7 +475,7 @@ void McpTopBarPlugin::_setup_popup() {
 	copy_button->set_custom_minimum_size(Size2(0, 40 * EDSCALE));
 	Ref<Texture2D> copy_icon = popup->get_theme_icon(SNAME("ActionCopy"), EditorStringName(EditorIcons));
 	if (copy_icon.is_valid()) {
-		copy_button->set_icon(copy_icon);
+		copy_button->set_button_icon(copy_icon);
 	}
 	copy_button->connect(SceneStringName(pressed), callable_mp(this, &McpTopBarPlugin::_on_copy_pressed));
 	endpoint_row->add_child(copy_button);
@@ -486,7 +486,7 @@ void McpTopBarPlugin::_setup_popup() {
 	popup_content->add_child(endpoint_panel);
 
 	popup_content->add_child(memnew(HSeparator));
-	popup_content->add_child(_make_section_label(popup, TTRC("Konfigurasi")));
+	popup_content->add_child(_make_section_label(popup_content, TTRC("Konfigurasi")));
 
 	GridContainer *config_grid = memnew(GridContainer);
 	config_grid->set_columns(2);
