@@ -74,6 +74,7 @@
 #include "scene/resources/gradient.h"
 #include "scene/resources/immediate_mesh.h"
 #include "scene/resources/packed_scene.h"
+#include "servers/display/display_server.h"
 #include "servers/physics_3d/physics_server_3d_types.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -97,6 +98,109 @@ Node3DEditorSelectedItem::~Node3DEditorSelectedItem() {
 	if (sbox_instance_xray_offset.is_valid()) {
 		RenderingServer::get_singleton()->free_rid(sbox_instance_xray_offset);
 	}
+}
+
+Rect2 ViewportTouchJoystick::_base_rect() const {
+	const float radius = MIN(get_size().x, get_size().y) * 0.42f;
+	const Vector2 center = get_size() * 0.5f;
+	return Rect2(center - Vector2(radius, radius), Vector2(radius * 2.0f, radius * 2.0f));
+}
+
+void ViewportTouchJoystick::reset() {
+	active_touch = -1;
+	deflection = Vector2();
+	queue_redraw();
+}
+
+void ViewportTouchJoystick::_paint() {
+	const Rect2 base = _base_rect();
+	const Vector2 center = base.get_center();
+	const float radius = base.size.x * 0.5f;
+	const float knob_radius = radius * 0.27f;
+	const Vector2 knob = center + Vector2(deflection.x, -deflection.y) * radius * 0.62f;
+
+	draw_circle(center, radius, Color(0.08f, 0.10f, 0.14f, 0.34f));
+	draw_circle(center, radius, Color(0.55f, 0.70f, 0.95f, 0.55f), false, 2.0f);
+	draw_circle(center, radius * 0.70f, Color(0.55f, 0.70f, 0.95f, 0.18f), false, 1.0f);
+	draw_circle(knob, knob_radius, Color(0.24f, 0.62f, 0.95f, 0.85f));
+	draw_circle(knob, knob_radius, Color(0.82f, 0.92f, 1.0f, 0.8f), false, 1.5f);
+}
+
+void ViewportTouchJoystick::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_DRAW: {
+			_paint();
+		} break;
+		case NOTIFICATION_RESIZED:
+		case NOTIFICATION_THEME_CHANGED: {
+			queue_redraw();
+		} break;
+	}
+}
+
+void ViewportTouchJoystick::gui_input(const Ref<InputEvent> &p_event) {
+	const Rect2 base = _base_rect();
+	Ref<InputEventScreenTouch> touch = p_event;
+	if (touch.is_valid()) {
+		if (touch->is_pressed() && active_touch < 0 && base.has_point(touch->get_position())) {
+			active_touch = touch->get_index();
+			deflection = Vector2();
+			queue_redraw();
+			accept_event();
+		} else if (!touch->is_pressed() && active_touch == touch->get_index()) {
+			reset();
+			accept_event();
+		}
+		return;
+	}
+
+	Ref<InputEventScreenDrag> drag = p_event;
+	if (drag.is_valid() && drag->get_index() == active_touch) {
+		const Vector2 center = base.get_center();
+		const float radius = MAX(1.0f, base.size.x * 0.5f);
+		Vector2 value = (drag->get_position() - center) / radius;
+		if (value.length() > 1.0f) {
+			value = value.normalized();
+		}
+		deflection = Vector2(value.x, -value.y);
+		queue_redraw();
+		accept_event();
+		return;
+	}
+
+	Ref<InputEventMouseButton> mouse_button = p_event;
+	if (mouse_button.is_valid() && mouse_button->get_button_index() == MouseButton::LEFT) {
+		if (mouse_button->is_pressed() && active_touch < 0 && base.has_point(mouse_button->get_position())) {
+			active_touch = 1000;
+			deflection = Vector2();
+			queue_redraw();
+			accept_event();
+		} else if (!mouse_button->is_pressed() && active_touch == 1000) {
+			reset();
+			accept_event();
+		}
+		return;
+	}
+
+	Ref<InputEventMouseMotion> mouse_motion = p_event;
+	if (mouse_motion.is_valid() && active_touch == 1000) {
+		const Vector2 center = base.get_center();
+		const float radius = MAX(1.0f, base.size.x * 0.5f);
+		Vector2 value = (mouse_motion->get_position() - center) / radius;
+		if (value.length() > 1.0f) {
+			value = value.normalized();
+		}
+		deflection = Vector2(value.x, -value.y);
+		queue_redraw();
+		accept_event();
+	}
+}
+
+ViewportTouchJoystick::ViewportTouchJoystick() {
+	set_custom_minimum_size(Vector2(190, 190));
+	set_size(Vector2(190, 190));
+	set_mouse_filter(MOUSE_FILTER_STOP);
+	set_focus_mode(FOCUS_NONE);
 }
 
 void ViewportNavigationControl::_notification(int p_what) {
@@ -2063,6 +2167,17 @@ void Node3DEditorViewport::_sinput(const Ref<InputEvent> &p_event) {
 		return;
 	}
 
+	if (_handle_touch_navigation(p_event)) {
+		return;
+	}
+
+	if (!touch_positions.is_empty() && (touch_look_dragging || touch_positions.size() >= 2)) {
+		Ref<InputEventMouse> mouse_event = p_event;
+		if (mouse_event.is_valid()) {
+			return;
+		}
+	}
+
 	if (k.is_valid()) {
 		Ref<InputEventKey> k_no_shift = k->duplicate();
 		k_no_shift->set_shift_pressed(false);
@@ -3282,6 +3397,12 @@ void Node3DEditorViewport::_notification(int p_what) {
 
 			set_process(vp_visible);
 			set_physics_process(vp_visible);
+			if (!vp_visible) {
+				_reset_touch_navigation();
+				if (touch_joystick) {
+					touch_joystick->reset();
+				}
+			}
 
 			if (vp_visible) {
 				bool orthogonal_checked = view_display_menu->get_popup()->is_item_checked(view_display_menu->get_popup()->get_item_index(VIEW_ORTHOGONAL));
@@ -3299,9 +3420,11 @@ void Node3DEditorViewport::_notification(int p_what) {
 
 		case NOTIFICATION_RESIZED: {
 			callable_mp(this, &Node3DEditorViewport::update_transform_gizmo_view).call_deferred();
+			_update_touch_joystick_layout();
 		} break;
 
 		case NOTIFICATION_PROCESS: {
+			_process_touch_joystick();
 			if (ruler->is_inside_tree() && ruler_start_point->is_visible()) {
 				Vector3 start_pos = ruler_start_point->get_global_position();
 				Vector3 end_pos = ruler_end_point->get_global_position();
@@ -3960,6 +4083,10 @@ void Node3DEditorViewport::_notification(int p_what) {
 
 			if (EditorSettings::get_singleton()->check_changed_settings_in_group("editors/3d")) {
 				_update_navigation_controls_visibility();
+			}
+			if (EditorSettings::get_singleton()->check_changed_settings_in_group("interface/touchscreen")) {
+				_update_touch_navigation_visibility();
+				_update_touch_joystick_layout();
 			}
 		} break;
 	}
@@ -6956,6 +7083,210 @@ void Node3DEditorViewport::_load_viewport_inputs() {
 	register_shortcut_action("spatial_editor/freelook_slow_modifier", TTRC("Freelook Slow Modifier"), Key::ALT);
 }
 
+void Node3DEditorViewport::_reset_touch_navigation() {
+	touch_positions.clear();
+	touch_look_index = -1;
+	touch_look_start = Vector2();
+	touch_look_last = Vector2();
+	touch_multi_last_mid = Vector2();
+	touch_multi_last_distance = 0.0f;
+	touch_look_dragging = false;
+	touch_look_blocked = false;
+}
+
+void Node3DEditorViewport::_update_touch_navigation_visibility() {
+	if (!touch_joystick) {
+		return;
+	}
+	bool touch_available = DisplayServer::get_singleton()->is_touchscreen_available();
+	bool enabled = touch_available && bool(EDITOR_GET("interface/touchscreen/enable_3d_touch_navigation"));
+	bool show_joystick = enabled && bool(EDITOR_GET("interface/touchscreen/show_3d_touch_joystick"));
+	touch_joystick->set_visible(show_joystick);
+	if (!show_joystick) {
+		touch_joystick->reset();
+	}
+	if (!enabled) {
+		_reset_touch_navigation();
+	}
+}
+
+void Node3DEditorViewport::_update_touch_joystick_layout() {
+	if (!touch_joystick || !surface) {
+		return;
+	}
+	const Size2 joystick_size = touch_joystick->get_custom_minimum_size();
+	const Size2 area = surface->get_size();
+	touch_joystick->set_size(joystick_size);
+	touch_joystick->set_position(Vector2(12, MAX(12.0f, area.y - joystick_size.y - 12.0f)));
+}
+
+void Node3DEditorViewport::_process_touch_joystick() {
+	if (!touch_joystick || !touch_joystick->is_visible() || !touch_joystick->is_active()) {
+		return;
+	}
+	Vector2 deflection = touch_joystick->get_deflection();
+	const float raw_length = deflection.length();
+	if (raw_length < 0.06f) {
+		return;
+	}
+	float response = CLAMP(raw_length, 0.0f, 1.0f);
+	response = 0.25f * response + 0.75f * response * response;
+	deflection = deflection.normalized() * response;
+
+	const float speed = MAX(2.0f, view_3d_controller->get_freelook_speed()) * 1.6f;
+	const Vector3 local_motion(deflection.x, 0.0f, -deflection.y);
+	Transform3D camera_transform = view_3d_controller->to_camera_transform();
+	const Vector3 world_motion = camera_transform.basis.xform(local_motion) * speed * get_process_delta_time();
+
+	View3DController::Cursor &cursor = view_3d_controller->cursor;
+	cursor.pos_x += world_motion.x;
+	cursor.pos_y += world_motion.y;
+	cursor.pos_z += world_motion.z;
+	cursor.eye_pos_x += world_motion.x;
+	cursor.eye_pos_y += world_motion.y;
+	cursor.eye_pos_z += world_motion.z;
+	_disable_follow_mode();
+	surface->queue_redraw();
+}
+
+bool Node3DEditorViewport::_handle_touch_navigation(const Ref<InputEvent> &p_event) {
+	if (!bool(EDITOR_GET("interface/touchscreen/enable_3d_touch_navigation"))) {
+		return false;
+	}
+
+	Ref<InputEventScreenTouch> touch = p_event;
+	if (touch.is_valid()) {
+		const int touch_index = touch->get_index();
+		const Vector2 touch_pos = touch->get_position();
+		if (touch->is_pressed()) {
+			if (touch_positions.is_empty()) {
+				touch_look_index = touch_index;
+				touch_look_start = touch_pos;
+				touch_look_last = touch_pos;
+				touch_look_dragging = false;
+				touch_look_blocked = false;
+				if (spatial_editor->is_gizmo_visible() && get_selected_count() > 0) {
+					touch_look_blocked = _transform_gizmo_select(touch_pos, true);
+					if (touch_look_blocked) {
+						spatial_editor->select_gizmo_highlight_axis(-1);
+					}
+				}
+			}
+			touch_positions[touch_index] = touch_pos;
+
+			if (touch_positions.size() >= 2) {
+				Vector2 first;
+				Vector2 second;
+				int found = 0;
+				for (const KeyValue<int, Vector2> &E : touch_positions) {
+					if (found == 0) {
+						first = E.value;
+					} else if (found == 1) {
+						second = E.value;
+						break;
+					}
+					found++;
+				}
+				if (found >= 2) {
+					touch_multi_last_mid = (first + second) * 0.5f;
+					touch_multi_last_distance = first.distance_to(second);
+				}
+				touch_look_index = -1;
+				touch_look_dragging = false;
+			}
+			accept_event();
+			return true;
+		}
+
+		touch_positions.erase(touch_index);
+		if (touch_positions.is_empty()) {
+			_reset_touch_navigation();
+		} else {
+			for (const KeyValue<int, Vector2> &E : touch_positions) {
+				touch_look_index = E.key;
+				touch_look_start = E.value;
+				touch_look_last = E.value;
+				touch_look_dragging = false;
+				touch_look_blocked = false;
+				break;
+			}
+			touch_multi_last_distance = 0.0f;
+		}
+		accept_event();
+		return true;
+	}
+
+	Ref<InputEventScreenDrag> drag = p_event;
+	if (drag.is_valid()) {
+		const int drag_index = drag->get_index();
+		if (!touch_positions.has(drag_index)) {
+			return false;
+		}
+		touch_positions[drag_index] = drag->get_position();
+
+		if (touch_positions.size() == 1 && drag_index == touch_look_index) {
+			if (touch_look_blocked) {
+				accept_event();
+				return true;
+			}
+			if (!touch_look_dragging) {
+				if (drag->get_position().distance_to(touch_look_start) < 7.0f) {
+					accept_event();
+					return true;
+				}
+				touch_look_dragging = true;
+				touch_look_last = drag->get_position();
+				accept_event();
+				return true;
+			}
+			const Vector2 relative = drag->get_position() - touch_look_last;
+			touch_look_last = drag->get_position();
+			if (!relative.is_zero_approx()) {
+				view_3d_controller->cursor_orbit(nullptr, relative);
+				surface->queue_redraw();
+			}
+			accept_event();
+			return true;
+		}
+
+		if (touch_positions.size() >= 2) {
+			Vector2 first;
+			Vector2 second;
+			int found = 0;
+			for (const KeyValue<int, Vector2> &E : touch_positions) {
+				if (found == 0) {
+					first = E.value;
+				} else if (found == 1) {
+					second = E.value;
+					break;
+				}
+				found++;
+			}
+			if (found >= 2) {
+				const Vector2 mid = (first + second) * 0.5f;
+				const float distance = first.distance_to(second);
+				if (touch_multi_last_distance > 0.0f) {
+					const Vector2 pan = mid - touch_multi_last_mid;
+					if (!pan.is_zero_approx()) {
+						view_3d_controller->cursor_pan(nullptr, pan);
+					}
+					const float zoom_ratio = CLAMP(distance / touch_multi_last_distance, 0.5f, 2.0f);
+					if (!Math::is_equal_approx(zoom_ratio, 1.0f)) {
+						view_3d_controller->scale_cursor_distance(1.0f / zoom_ratio);
+					}
+					surface->queue_redraw();
+				}
+				touch_multi_last_mid = mid;
+				touch_multi_last_distance = distance;
+			}
+			accept_event();
+			return true;
+		}
+	}
+
+	return false;
+}
+
 Node3DEditorViewport::Node3DEditorViewport(Node3DEditor *p_spatial_editor, int p_index) {
 	cpu_time_history_index = 0;
 	gpu_time_history_index = 0;
@@ -7418,6 +7749,12 @@ Node3DEditorViewport::Node3DEditorViewport(Node3DEditor *p_spatial_editor, int p
 	view_3d_controller->connect("cursor_interpolated", callable_mp(this, &Node3DEditorViewport::_cursor_interpolated));
 	view_3d_controller->connect("cursor_distance_scaled", callable_mp(this, &Node3DEditorViewport::_cursor_distance_scaled));
 	_update_view_3d_controller(true);
+
+	touch_joystick = memnew(ViewportTouchJoystick);
+	surface->add_child(touch_joystick);
+	touch_joystick->set_visible(false);
+	_update_touch_navigation_visibility();
+	_update_touch_joystick_layout();
 
 	_update_name();
 

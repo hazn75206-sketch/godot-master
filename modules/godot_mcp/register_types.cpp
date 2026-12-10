@@ -6,7 +6,6 @@
 #ifdef TOOLS_ENABLED
 #include "editor/plugins/editor_plugin.h"
 #include "mcp_topbar.h"
-#include "touch_ui.h"
 #endif
 
 void initialize_godot_mcp_module(ModuleInitializationLevel p_level) {
@@ -15,7 +14,6 @@ void initialize_godot_mcp_module(ModuleInitializationLevel p_level) {
 	}
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
-		EditorPlugins::add_by_type<TouchUIPlugin>();
 		EditorPlugins::add_by_type<McpTopBarPlugin>();
 	}
 #endif
