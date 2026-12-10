@@ -2,23 +2,61 @@
 
 #ifdef TOOLS_ENABLED
 
+#include "core/io/image.h"
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "core/object/message_queue.h"
+#include "editor/editor_main_screen.h"
 #include "editor/editor_node.h"
+#include "editor/editor_string_names.h"
+#include "editor/gui/editor_title_bar.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/settings/editor_settings_dialog.h"
+#include "editor/themes/editor_scale.h"
 #include "mcp_server.h"
+#include "mcp_tools.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/check_box.h"
+#include "scene/gui/foldable_container.h"
+#include "scene/gui/grid_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
+#include "scene/gui/margin_container.h"
 #include "scene/gui/option_button.h"
+#include "scene/gui/panel_container.h"
 #include "scene/gui/popup.h"
+#include "scene/gui/rich_text_label.h"
 #include "scene/gui/scroll_container.h"
 #include "scene/gui/separator.h"
 #include "scene/gui/spin_box.h"
+#include "scene/gui/texture_rect.h"
+#include "scene/resources/image_texture.h"
 #include "servers/display/display_server.h"
+
+static const Color MCP_STATUS_GREEN = Color(0.37f, 1.0f, 0.59f);
+static const Color MCP_STATUS_RED = Color(1.0f, 0.37f, 0.37f);
+static const Color MCP_STATUS_MUTED = Color(0.72f, 0.72f, 0.72f);
+
+static Label *_make_section_label(Control *p_owner, const String &p_text) {
+	Label *label = memnew(Label);
+	label->set_text(p_text);
+	Ref<Font> bold = p_owner->get_theme_font(SNAME("bold"), EditorStringName(EditorFonts));
+	if (bold.is_valid()) {
+		label->add_theme_font_override("font", bold);
+	}
+	int font_size = p_owner->get_theme_font_size(SNAME("bold_size"), EditorStringName(EditorFonts));
+	if (font_size > 0) {
+		label->add_theme_font_size_override("font_size", font_size);
+	}
+	return label;
+}
+
+static Label *_make_field_label(const String &p_text) {
+	Label *label = memnew(Label);
+	label->set_text(p_text);
+	return label;
+}
 
 Variant McpTopBarPlugin::_get_setting(const String &p_key, const Variant &p_default) const {
 	EditorSettings *es = EditorSettings::get_singleton();
@@ -35,24 +73,121 @@ void McpTopBarPlugin::_set_setting(const String &p_key, const Variant &p_value) 
 	}
 }
 
+Ref<Texture2D> McpTopBarPlugin::_make_dot_texture(const Color &p_color) const {
+	const int size = MAX(8, int(12 * EDSCALE));
+	Ref<Image> image = Image::create_empty(size, size, false, Image::FORMAT_RGBA8);
+	image->fill(Color(0, 0, 0, 0));
+	const float center = size * 0.5f;
+	const float radius = center - 1.0f;
+	for (int y = 0; y < size; y++) {
+		for (int x = 0; x < size; x++) {
+			const float distance = Vector2(x + 0.5f, y + 0.5f).distance_to(Vector2(center, center));
+			const float alpha = CLAMP(radius - distance + 0.5f, 0.0f, 1.0f);
+			if (alpha > 0.0f) {
+				image->set_pixel(x, y, Color(p_color.r, p_color.g, p_color.b, alpha));
+			}
+		}
+	}
+	return ImageTexture::create_from_image(image);
+}
+
+void McpTopBarPlugin::_update_button() {
+	if (!button) {
+		return;
+	}
+	McpServer *server = McpServer::get_singleton();
+	if (!server) {
+		button->set_icon(status_off_texture);
+		button->set_tooltip_text(TTRC("MCP tidak tersedia."));
+		button->set_accessibility_name(TTRC("MCP — Tidak tersedia"));
+		return;
+	}
+	const bool running = server->is_running();
+	const String error = server->get_last_error();
+	const String state = running ? TTRC("Berjalan") : (!error.is_empty() ? TTRC("Error") : TTRC("Berhenti"));
+	button->set_icon(running ? status_on_texture : status_off_texture);
+	button->set_tooltip_text(vformat("MCP — %s", state));
+	button->set_accessibility_name(vformat("MCP — %s", state));
+	if (popup && popup->is_visible()) {
+		_update_status();
+		_update_log();
+	}
+}
+
 void McpTopBarPlugin::_update_status() {
 	McpServer *server = McpServer::get_singleton();
-	bool enabled = server && server->get_enabled();
-	bool running = server && server->is_running();
-	String state = running ? "ONLINE" : (enabled ? "STARTING" : "OFFLINE");
-	String url = server ? server->get_mcp_url() : String("-");
-
-	if (status_label) {
-		status_label->set_text(vformat("%s · %s", state, running ? "server menerima koneksi" : (enabled ? "menunggu project terbuka" : "server mati")));
-		status_label->add_theme_color_override("font_color", running ? Color(0.45f, 1.0f, 0.55f) : (enabled ? Color(1.0f, 0.78f, 0.35f) : Color(0.72f, 0.72f, 0.72f)));
+	if (!server) {
+		if (status_label) {
+			status_label->set_text(TTRC("Tidak tersedia"));
+			status_label->add_theme_color_override("font_color", MCP_STATUS_RED);
+		}
+		if (detail_label) {
+			detail_label->set_text(TTRC("Server MCP tidak tersedia di build ini."));
+		}
+		if (toggle_button) {
+			toggle_button->set_disabled(true);
+			toggle_button->set_text(TTRC("Tidak tersedia"));
+		}
+		return;
 	}
-	if (url_label) {
-		url_label->set_text(url);
-		url_label->set_tooltip_text(url);
+
+	const bool running = server->is_running();
+	const String error = server->get_last_error();
+	const bool failed = !running && !error.is_empty();
+	const String state = running ? TTRC("Berjalan") : (failed ? TTRC("Gagal berjalan") : TTRC("Berhenti"));
+	const Color state_color = running ? MCP_STATUS_GREEN : MCP_STATUS_RED;
+
+	if (status_dot) {
+		status_dot->set_texture(running ? status_on_texture : status_off_texture);
+	}
+	if (status_label) {
+		status_label->set_text(state);
+		status_label->add_theme_color_override("font_color", state_color);
+	}
+	if (detail_label) {
+		String detail;
+		if (running) {
+			detail = TTRC("Server menerima koneksi MCP.");
+		} else if (failed) {
+			detail = error;
+		} else {
+			detail = TTRC("Server MCP tidak aktif.");
+		}
+		detail_label->set_text(detail);
+		detail_label->add_theme_color_override("font_color", failed ? state_color : MCP_STATUS_MUTED);
+	}
+	if (url_value) {
+		const String url = server->get_mcp_url();
+		url_value->set_text(url);
+		url_value->set_tooltip_text(url);
+	}
+	if (scope_label) {
+		scope_label->set_text(server->get_bind_mode() == 1 ? TTRC("Bind: Localhost") : TTRC("Bind: LAN"));
 	}
 	if (toggle_button) {
-		toggle_button->set_text(enabled ? "Matikan MCP" : "Nyalakan MCP");
+		toggle_button->set_disabled(false);
+		toggle_button->set_text(running ? TTRC("Hentikan server") : (failed ? TTRC("Coba lagi") : TTRC("Jalankan server")));
 	}
+}
+
+void McpTopBarPlugin::_update_log() {
+	if (!log_view) {
+		return;
+	}
+	const Array lines = mcp_log_tail(40, true);
+	String text;
+	for (int i = 0; i < lines.size(); i++) {
+		const Dictionary line = lines[i];
+		if (!text.is_empty()) {
+			text += "\n";
+		}
+		text += String(line.get("text", String()));
+	}
+	if (text == last_log_text && !log_view->get_text().is_empty()) {
+		return;
+	}
+	last_log_text = text;
+	log_view->set_text(text.is_empty() ? TTRC("Belum ada aktivitas MCP.") : text);
 }
 
 void McpTopBarPlugin::_refresh_fields() {
@@ -120,7 +255,9 @@ void McpTopBarPlugin::_apply_fields() {
 	if (server) {
 		server->apply_config();
 	}
+	_update_button();
 	_update_status();
+	_update_log();
 }
 
 void McpTopBarPlugin::_on_toggle_pressed() {
@@ -128,9 +265,15 @@ void McpTopBarPlugin::_on_toggle_pressed() {
 	if (!server) {
 		return;
 	}
-	server->set_enabled(!server->get_enabled());
+	if (server->is_running()) {
+		server->set_enabled(false);
+	} else {
+		server->set_enabled(true);
+	}
 	_refresh_fields();
+	_update_button();
 	_update_status();
+	_update_log();
 }
 
 void McpTopBarPlugin::_on_copy_pressed() {
@@ -140,14 +283,14 @@ void McpTopBarPlugin::_on_copy_pressed() {
 	}
 	DisplayServer::get_singleton()->clipboard_set(server->get_mcp_url());
 	if (copy_button) {
-		copy_button->set_text("Tersalin");
+		copy_button->set_text(TTRC("Tersalin"));
 	}
 }
 
 void McpTopBarPlugin::_on_apply_pressed() {
 	_apply_fields();
 	if (apply_button) {
-		apply_button->set_text("Diterapkan");
+		apply_button->set_text(TTRC("Diterapkan"));
 	}
 }
 
@@ -180,41 +323,44 @@ void McpTopBarPlugin::_on_port_changed(double p_value) {
 	}
 }
 
-void McpTopBarPlugin::_update_button() {
-	if (!button) {
-		return;
-	}
-	McpServer *server = McpServer::get_singleton();
-	if (!server) {
-		button->set_text("● MCP");
-		button->set_tooltip_text("MCP tidak tersedia.");
-		return;
-	}
-	bool enabled = server->get_enabled();
-	bool running = server->is_running();
-	button->set_text(enabled ? "● MCP ON" : "● MCP OFF");
-	button->set_self_modulate(running ? Color(0.45f, 1.0f, 0.55f) : (enabled ? Color(1.0f, 0.78f, 0.35f) : Color(0.72f, 0.72f, 0.72f)));
-	String tip = running ? "MCP online" : (enabled ? "MCP menunggu project" : "MCP mati");
-	tip += "\n" + server->get_mcp_url();
-	tip += "\nKlik untuk membuka menu MCP.";
-	button->set_tooltip_text(tip);
-	if (popup && popup->is_visible()) {
-		_update_status();
-	}
-}
-
 void McpTopBarPlugin::_setup() {
 	if (button || !EditorNode::get_singleton()) {
 		return;
 	}
+
+	status_on_texture = _make_dot_texture(MCP_STATUS_GREEN);
+	status_off_texture = _make_dot_texture(MCP_STATUS_RED);
+
 	button = memnew(Button);
 	button->set_name("McpTopBarButton");
-	button->set_flat(true);
-	button->set_focus_mode(Control::FOCUS_NONE);
-	button->set_text("● MCP");
-	button->set_tooltip_text("Menu MCP.");
+	button->set_text("MCP");
+	button->set_theme_type_variation("MainScreenButton");
+	button->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
+	button->set_icon_alignment(HORIZONTAL_ALIGNMENT_LEFT);
+	button->set_expand_icon(false);
+	button->set_icon(status_off_texture);
+	button->set_tooltip_text(TTRC("Menu MCP."));
+	button->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	button->add_theme_color_override("icon_normal_color", Color(1, 1, 1, 1));
+	button->add_theme_color_override("icon_hover_color", Color(1, 1, 1, 1));
+	button->add_theme_color_override("icon_pressed_color", Color(1, 1, 1, 1));
+	button->add_theme_color_override("icon_hover_pressed_color", Color(1, 1, 1, 1));
+	button->add_theme_color_override("icon_disabled_color", Color(1, 1, 1, 0.5f));
 	button->connect(SceneStringName(pressed), callable_mp(this, &McpTopBarPlugin::_open_popup));
 	add_control_to_container(CONTAINER_TOOLBAR, button);
+
+	EditorTitleBar *title_bar = EditorNode::get_title_bar();
+	EditorMainScreen *main_screen = EditorNode::get_editor_main_screen();
+	if (title_bar && main_screen && main_screen->get_internal_container()->get_parent() == title_bar) {
+		HBoxContainer *workspace_tabs = main_screen->get_internal_container();
+		title_bar->move_child(button, workspace_tabs->get_index());
+		button_spacer = memnew(Control);
+		button_spacer->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		button_spacer->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		title_bar->add_child(button_spacer);
+		title_bar->move_child(button_spacer, button->get_index() + 1);
+	}
+
 	_setup_popup();
 	set_process(true);
 	_update_button();
@@ -225,131 +371,239 @@ void McpTopBarPlugin::_setup_popup() {
 	popup->set_name("McpTopBarPopup");
 	add_child(popup);
 
-	ScrollContainer *scroll = memnew(ScrollContainer);
-	scroll->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	scroll->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	popup->add_child(scroll);
+	MarginContainer *outer_margin = memnew(MarginContainer);
+	const int outer_padding = int(14 * EDSCALE);
+	outer_margin->add_theme_constant_override("margin_left", outer_padding);
+	outer_margin->add_theme_constant_override("margin_top", outer_padding);
+	outer_margin->add_theme_constant_override("margin_right", outer_padding);
+	outer_margin->add_theme_constant_override("margin_bottom", outer_padding);
+	popup->add_child(outer_margin);
+
+	popup_scroll = memnew(ScrollContainer);
+	popup_scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
+	popup_scroll->set_vertical_scroll_mode(ScrollContainer::SCROLL_MODE_AUTO);
+	popup_scroll->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	popup_scroll->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	outer_margin->add_child(popup_scroll);
 
 	popup_content = memnew(VBoxContainer);
 	popup_content->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	popup_content->add_theme_constant_override("separation", 8);
-	scroll->add_child(popup_content);
+	popup_content->add_theme_constant_override("separation", int(10 * EDSCALE));
+	popup_scroll->add_child(popup_content);
 
+	HBoxContainer *header = memnew(HBoxContainer);
+	header->add_theme_constant_override("separation", int(10 * EDSCALE));
+	Ref<Texture2D> mcp_icon;
+	if (button->has_theme_icon(SNAME("Mcp"), EditorStringName(EditorIcons))) {
+		mcp_icon = button->get_theme_icon(SNAME("Mcp"), EditorStringName(EditorIcons));
+	}
+	if (mcp_icon.is_valid()) {
+		TextureRect *header_icon = memnew(TextureRect);
+		header_icon->set_texture(mcp_icon);
+		header_icon->set_expand_mode(TextureRect::EXPAND_IGNORE_SIZE);
+		header_icon->set_stretch_mode(TextureRect::STRETCH_KEEP_ASPECT_CENTERED);
+		header_icon->set_custom_minimum_size(Size2(28, 28) * EDSCALE);
+		header->add_child(header_icon);
+	}
+
+	VBoxContainer *header_text = memnew(VBoxContainer);
+	header_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	header_text->add_theme_constant_override("separation", int(2 * EDSCALE));
 	Label *title = memnew(Label);
-	title->set_text("MCP Server");
-	title->add_theme_font_size_override("font_size", 18);
-	popup_content->add_child(title);
+	title->set_text(TTRC("MCP Server"));
+	Ref<Font> bold = popup->get_theme_font(SNAME("bold"), EditorStringName(EditorFonts));
+	if (bold.is_valid()) {
+		title->add_theme_font_override("font", bold);
+	}
+	const int title_size = popup->get_theme_font_size(SNAME("bold_size"), EditorStringName(EditorFonts));
+	title->add_theme_font_size_override("font_size", MAX(int(16 * EDSCALE), title_size));
+	header_text->add_child(title);
+
+	HBoxContainer *state_row = memnew(HBoxContainer);
+	state_row->add_theme_constant_override("separation", int(6 * EDSCALE));
+	status_dot = memnew(TextureRect);
+	status_dot->set_expand_mode(TextureRect::EXPAND_IGNORE_SIZE);
+	status_dot->set_stretch_mode(TextureRect::STRETCH_KEEP_ASPECT_CENTERED);
+	status_dot->set_custom_minimum_size(Size2(16, 16) * EDSCALE);
+	status_dot->set_texture(status_off_texture);
+	state_row->add_child(status_dot);
 
 	status_label = memnew(Label);
-	status_label->set_clip_text(true);
-	popup_content->add_child(status_label);
+	status_label->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
+	state_row->add_child(status_label);
+	header_text->add_child(state_row);
+	header->add_child(header_text);
+	popup_content->add_child(header);
 
-	url_label = memnew(Label);
-	url_label->set_clip_text(true);
-	url_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	url_label->add_theme_color_override("font_color", Color(0.62f, 0.72f, 0.86f));
-	popup_content->add_child(url_label);
-
-	copy_button = memnew(Button);
-	copy_button->set_text("Salin URL MCP");
-	copy_button->connect(SceneStringName(pressed), callable_mp(this, &McpTopBarPlugin::_on_copy_pressed));
-	popup_content->add_child(copy_button);
+	detail_label = memnew(Label);
+	detail_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	detail_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	popup_content->add_child(detail_label);
 
 	toggle_button = memnew(Button);
-	toggle_button->set_text("Nyalakan MCP");
-	toggle_button->set_custom_minimum_size(Size2(0, 40));
+	toggle_button->set_custom_minimum_size(Size2(0, 42 * EDSCALE));
+	toggle_button->set_focus_mode(Control::FOCUS_ALL);
 	toggle_button->connect(SceneStringName(pressed), callable_mp(this, &McpTopBarPlugin::_on_toggle_pressed));
 	popup_content->add_child(toggle_button);
 
 	popup_content->add_child(memnew(HSeparator));
+	popup_content->add_child(_make_section_label(popup, TTRC("Koneksi")));
 
-	Label *network_title = memnew(Label);
-	network_title->set_text("Jaringan");
-	network_title->add_theme_font_size_override("font_size", 15);
-	popup_content->add_child(network_title);
+	PanelContainer *endpoint_panel = memnew(PanelContainer);
+	VBoxContainer *endpoint_box = memnew(VBoxContainer);
+	endpoint_box->add_theme_constant_override("separation", int(6 * EDSCALE));
+	endpoint_panel->add_child(endpoint_box);
+	Label *endpoint_title = memnew(Label);
+	endpoint_title->set_text(TTRC("Endpoint"));
+	endpoint_box->add_child(endpoint_title);
 
-	Label *transport_label = memnew(Label);
-	transport_label->set_text("Transport");
-	popup_content->add_child(transport_label);
+	HBoxContainer *endpoint_row = memnew(HBoxContainer);
+	endpoint_row->add_theme_constant_override("separation", int(8 * EDSCALE));
+	url_value = memnew(RichTextLabel);
+	url_value->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	url_value->set_fit_content(true);
+	url_value->set_scroll_active(false);
+	url_value->set_selection_enabled(true);
+	url_value->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	url_value->set_use_bbcode(false);
+	endpoint_row->add_child(url_value);
+
+	copy_button = memnew(Button);
+	copy_button->set_text(TTRC("Salin"));
+	copy_button->set_tooltip_text(TTRC("Salin URL MCP."));
+	copy_button->set_accessibility_name(TTRC("Salin URL MCP"));
+	copy_button->set_custom_minimum_size(Size2(0, 40 * EDSCALE));
+	Ref<Texture2D> copy_icon = popup->get_theme_icon(SNAME("ActionCopy"), EditorStringName(EditorIcons));
+	if (copy_icon.is_valid()) {
+		copy_button->set_icon(copy_icon);
+	}
+	copy_button->connect(SceneStringName(pressed), callable_mp(this, &McpTopBarPlugin::_on_copy_pressed));
+	endpoint_row->add_child(copy_button);
+	endpoint_box->add_child(endpoint_row);
+
+	scope_label = memnew(Label);
+	endpoint_box->add_child(scope_label);
+	popup_content->add_child(endpoint_panel);
+
+	popup_content->add_child(memnew(HSeparator));
+	popup_content->add_child(_make_section_label(popup, TTRC("Konfigurasi")));
+
+	GridContainer *config_grid = memnew(GridContainer);
+	config_grid->set_columns(2);
+	config_grid->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	config_grid->add_theme_constant_override("h_separation", int(10 * EDSCALE));
+	config_grid->add_theme_constant_override("v_separation", int(8 * EDSCALE));
+
+	config_grid->add_child(_make_field_label(TTRC("Transport")));
 	transport_option = memnew(OptionButton);
-	transport_option->add_item("Keduanya (HTTP + SSE)");
-	transport_option->add_item("Hanya Streamable HTTP");
-	transport_option->add_item("Hanya SSE");
+	transport_option->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	transport_option->add_item(TTRC("Keduanya (HTTP + SSE)"));
+	transport_option->add_item(TTRC("Hanya Streamable HTTP"));
+	transport_option->add_item(TTRC("Hanya SSE"));
 	transport_option->connect(SceneStringName(item_selected), callable_mp(this, &McpTopBarPlugin::_on_option_changed));
-	popup_content->add_child(transport_option);
+	config_grid->add_child(transport_option);
 
-	Label *bind_label = memnew(Label);
-	bind_label->set_text("Bind");
-	popup_content->add_child(bind_label);
+	config_grid->add_child(_make_field_label(TTRC("Bind")));
 	bind_option = memnew(OptionButton);
-	bind_option->add_item("LAN (bisa diakses perangkat lain)");
-	bind_option->add_item("Hanya Localhost");
+	bind_option->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	bind_option->add_item(TTRC("LAN (bisa diakses perangkat lain)"));
+	bind_option->add_item(TTRC("Hanya Localhost"));
 	bind_option->connect(SceneStringName(item_selected), callable_mp(this, &McpTopBarPlugin::_on_option_changed));
-	popup_content->add_child(bind_option);
+	config_grid->add_child(bind_option);
 
-	Label *port_label = memnew(Label);
-	port_label->set_text("Port");
-	popup_content->add_child(port_label);
+	config_grid->add_child(_make_field_label(TTRC("Port")));
 	port_spin = memnew(SpinBox);
+	port_spin->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	port_spin->set_min(1);
 	port_spin->set_max(65535);
 	port_spin->set_step(1);
 	port_spin->connect(SceneStringName(value_changed), callable_mp(this, &McpTopBarPlugin::_on_port_changed));
-	popup_content->add_child(port_spin);
+	config_grid->add_child(port_spin);
 
-	Label *log_label = memnew(Label);
-	log_label->set_text("Log");
-	popup_content->add_child(log_label);
+	config_grid->add_child(_make_field_label(TTRC("Log")));
 	log_option = memnew(OptionButton);
-	log_option->add_item("Diam");
-	log_option->add_item("Hanya koneksi");
-	log_option->add_item("Semua");
+	log_option->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	log_option->add_item(TTRC("Diam"));
+	log_option->add_item(TTRC("Hanya koneksi"));
+	log_option->add_item(TTRC("Semua"));
 	log_option->connect(SceneStringName(item_selected), callable_mp(this, &McpTopBarPlugin::_on_option_changed));
-	popup_content->add_child(log_option);
+	config_grid->add_child(log_option);
+	popup_content->add_child(config_grid);
 
-	Label *token_label = memnew(Label);
-	token_label->set_text("Bearer token");
-	popup_content->add_child(token_label);
+	HBoxContainer *config_actions = memnew(HBoxContainer);
+	config_actions->add_theme_constant_override("separation", int(8 * EDSCALE));
+	apply_button = memnew(Button);
+	apply_button->set_text(TTRC("Terapkan pengaturan"));
+	apply_button->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	apply_button->set_custom_minimum_size(Size2(0, 38 * EDSCALE));
+	apply_button->connect(SceneStringName(pressed), callable_mp(this, &McpTopBarPlugin::_on_apply_pressed));
+	config_actions->add_child(apply_button);
+	settings_button = memnew(Button);
+	settings_button->set_text(TTRC("Pengaturan"));
+	settings_button->set_tooltip_text(TTRC("Buka pengaturan MCP di Editor Settings."));
+	settings_button->set_accessibility_name(TTRC("Buka pengaturan MCP"));
+	settings_button->set_custom_minimum_size(Size2(0, 38 * EDSCALE));
+	settings_button->connect(SceneStringName(pressed), callable_mp(this, &McpTopBarPlugin::_on_open_settings_pressed));
+	config_actions->add_child(settings_button);
+	popup_content->add_child(config_actions);
+
+	FoldableContainer *advanced = memnew(FoldableContainer);
+	advanced->set_title(TTRC("Lanjutan"));
+	advanced->set_folded(true);
+	VBoxContainer *advanced_box = memnew(VBoxContainer);
+	advanced_box->add_theme_constant_override("separation", int(6 * EDSCALE));
+
+	advanced_box->add_child(_make_field_label(TTRC("Bearer token")));
 	token_edit = memnew(LineEdit);
 	token_edit->set_secret(true);
-	token_edit->set_placeholder("Opsional");
-	popup_content->add_child(token_edit);
+	token_edit->set_placeholder(TTRC("Opsional"));
+	advanced_box->add_child(token_edit);
 
 	tunnel_check = memnew(CheckBox);
-	tunnel_check->set_text("Tunnel publik + relay permanen");
+	tunnel_check->set_text(TTRC("Tunnel publik + relay permanen"));
 	tunnel_check->connect(SceneStringName(toggled), callable_mp(this, &McpTopBarPlugin::_on_tunnel_toggled));
-	popup_content->add_child(tunnel_check);
+	advanced_box->add_child(tunnel_check);
 
-	Label *relay_label = memnew(Label);
-	relay_label->set_text("Relay URL");
-	popup_content->add_child(relay_label);
+	advanced_box->add_child(_make_field_label(TTRC("Relay URL")));
 	relay_edit = memnew(LineEdit);
 	relay_edit->set_placeholder("https://godot-mcp-relay.vercel.app");
-	popup_content->add_child(relay_edit);
+	advanced_box->add_child(relay_edit);
 
-	Label *code_label = memnew(Label);
-	code_label->set_text("Connect code");
-	popup_content->add_child(code_label);
+	advanced_box->add_child(_make_field_label(TTRC("Connect code")));
 	code_edit = memnew(LineEdit);
 	code_edit->set_secret(true);
-	code_edit->set_placeholder("Dibuat otomatis");
-	popup_content->add_child(code_edit);
+	code_edit->set_placeholder(TTRC("Dibuat otomatis"));
+	advanced_box->add_child(code_edit);
+
+	advanced->add_child(advanced_box);
+	popup_content->add_child(advanced);
 
 	popup_content->add_child(memnew(HSeparator));
-
-	apply_button = memnew(Button);
-	apply_button->set_text("Terapkan");
-	apply_button->set_custom_minimum_size(Size2(0, 38));
-	apply_button->connect(SceneStringName(pressed), callable_mp(this, &McpTopBarPlugin::_on_apply_pressed));
-	popup_content->add_child(apply_button);
-
-	settings_button = memnew(Button);
-	settings_button->set_text("Buka Editor Settings > MCP");
-	settings_button->connect(SceneStringName(pressed), callable_mp(this, &McpTopBarPlugin::_on_open_settings_pressed));
-	popup_content->add_child(settings_button);
+	FoldableContainer *activity = memnew(FoldableContainer);
+	activity->set_title(TTRC("Aktivitas"));
+	activity->set_folded(true);
+	log_view = memnew(RichTextLabel);
+	log_view->set_custom_minimum_size(Size2(0, 150 * EDSCALE));
+	log_view->set_scroll_active(true);
+	log_view->set_scroll_follow(true);
+	log_view->set_selection_enabled(true);
+	log_view->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	log_view->set_fit_content(false);
+	log_view->set_use_bbcode(false);
+	Ref<Font> mono = popup->get_theme_font(SNAME("source"), EditorStringName(EditorFonts));
+	if (mono.is_valid()) {
+		log_view->add_theme_font_override("normal_font", mono);
+	}
+	const int mono_size = popup->get_theme_font_size(SNAME("source_size"), EditorStringName(EditorFonts));
+	if (mono_size > 0) {
+		log_view->add_theme_font_size_override("normal_font_size", mono_size);
+	}
+	activity->add_child(log_view);
+	popup_content->add_child(activity);
 
 	_refresh_fields();
 	_update_status();
+	_update_log();
 }
 
 void McpTopBarPlugin::_open_popup() {
@@ -362,15 +616,33 @@ void McpTopBarPlugin::_open_popup() {
 	}
 	_refresh_fields();
 	_update_status();
+	_update_log();
 
 	DisplayServer *ds = DisplayServer::get_singleton();
-	Rect2i usable = ds ? ds->screen_get_usable_rect() : Rect2i(0, 0, 1280, 720);
-	Point2i button_pos = button->get_screen_position();
-	Size2i button_size = button->get_size();
-	int width = CLAMP(420, 320, MAX(320, usable.size.x - 24));
-	int height = CLAMP(640, 320, MAX(320, usable.size.y - 24));
-	int x = CLAMP(button_pos.x + button_size.x - width, usable.position.x + 8, MAX(usable.position.x + 8, usable.position.x + usable.size.x - width - 8));
-	int y = CLAMP(button_pos.y + button_size.y + 4, usable.position.y + 8, MAX(usable.position.y + 8, usable.position.y + usable.size.y - height - 8));
+	const Rect2i usable = ds ? ds->screen_get_usable_rect() : Rect2i(0, 0, 1280, 720);
+	const int edge = MAX(6, int(8 * EDSCALE));
+	const int max_width = MAX(240, usable.size.x - edge * 2);
+	const int max_height = MAX(200, usable.size.y - edge * 2);
+	const int width = MIN(MAX(300, int(430 * EDSCALE)), max_width);
+	const int inner_width = MAX(1, width - int(28 * EDSCALE));
+	popup_content->set_custom_minimum_size(Size2(inner_width, 0));
+	popup_content->reset_size();
+	const int wanted_height = popup_content->get_combined_minimum_size().y + int(28 * EDSCALE);
+	const int height = CLAMP(wanted_height, MIN(int(240 * EDSCALE), max_height), max_height);
+
+	const Point2i button_pos = button->get_screen_position();
+	const Size2i button_size = button->get_size();
+	int x = button_pos.x;
+	if (x + width > usable.position.x + usable.size.x - edge) {
+		x = button_pos.x + button_size.x - width;
+	}
+	x = CLAMP(x, usable.position.x + edge, MAX(usable.position.x + edge, usable.position.x + usable.size.x - width - edge));
+	int y = button_pos.y + button_size.y + edge;
+	if (y + height > usable.position.y + usable.size.y - edge) {
+		const int above = button_pos.y - height - edge;
+		y = above >= usable.position.y + edge ? above : usable.position.y + usable.size.y - height - edge;
+	}
+	y = CLAMP(y, usable.position.y + edge, MAX(usable.position.y + edge, usable.position.y + usable.size.y - height - edge));
 	popup->popup(Rect2i(x, y, width, height));
 }
 
@@ -390,8 +662,17 @@ void McpTopBarPlugin::_notification(int p_what) {
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
 			set_process(false);
+			if (button_spacer) {
+				if (button_spacer->get_parent()) {
+					button_spacer->get_parent()->remove_child(button_spacer);
+				}
+				button_spacer->queue_free();
+				button_spacer = nullptr;
+			}
 			if (button) {
-				remove_control_from_container(CONTAINER_TOOLBAR, button);
+				if (button->get_parent()) {
+					remove_control_from_container(CONTAINER_TOOLBAR, button);
+				}
 				button->queue_free();
 				button = nullptr;
 			}

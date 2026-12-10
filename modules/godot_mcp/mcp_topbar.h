@@ -3,6 +3,7 @@
 #ifdef TOOLS_ENABLED
 
 #include "editor/plugins/editor_plugin.h"
+#include "scene/resources/texture.h"
 
 class Button;
 class CheckBox;
@@ -10,18 +11,26 @@ class Label;
 class LineEdit;
 class OptionButton;
 class PopupPanel;
+class RichTextLabel;
+class ScrollContainer;
 class SpinBox;
+class TextureRect;
 class VBoxContainer;
 
 class McpTopBarPlugin : public EditorPlugin {
 	GDCLASS(McpTopBarPlugin, EditorPlugin);
 
 	Button *button = nullptr;
+	Control *button_spacer = nullptr;
 	PopupPanel *popup = nullptr;
+	ScrollContainer *popup_scroll = nullptr;
 	VBoxContainer *popup_content = nullptr;
 
+	TextureRect *state_dot = nullptr;
 	Label *status_label = nullptr;
-	Label *url_label = nullptr;
+	Label *detail_label = nullptr;
+	RichTextLabel *url_value = nullptr;
+	Label *scope_label = nullptr;
 	Button *toggle_button = nullptr;
 	Button *copy_button = nullptr;
 	Button *apply_button = nullptr;
@@ -34,9 +43,14 @@ class McpTopBarPlugin : public EditorPlugin {
 	LineEdit *relay_edit = nullptr;
 	LineEdit *code_edit = nullptr;
 	CheckBox *tunnel_check = nullptr;
+	RichTextLabel *log_view = nullptr;
+
+	Ref<Texture2D> status_on_texture;
+	Ref<Texture2D> status_off_texture;
 
 	bool updating = false;
 	double refresh_accum = 0.0;
+	String last_log_text;
 
 	void _setup();
 	void _setup_popup();
@@ -50,10 +64,12 @@ class McpTopBarPlugin : public EditorPlugin {
 	void _on_port_changed(double p_value);
 	void _update_button();
 	void _update_status();
+	void _update_log();
 	void _refresh_fields();
 	void _apply_fields();
 	void _set_setting(const String &p_key, const Variant &p_value);
 	Variant _get_setting(const String &p_key, const Variant &p_default = Variant()) const;
+	Ref<Texture2D> _make_dot_texture(const Color &p_color) const;
 
 protected:
 	void _notification(int p_what);
