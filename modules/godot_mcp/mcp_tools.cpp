@@ -94,6 +94,34 @@ uint64_t mcp_log_error_seq() {
 	return mcp_log_error_counter;
 }
 
+Array mcp_log_tail(int p_limit, bool p_mcp_only) {
+	Array out;
+	std::lock_guard<std::mutex> lk(mcp_log_mu);
+	int eligible = 0;
+	for (const McpLogLine &l : mcp_log_ring) {
+		if (p_mcp_only && !l.text.contains("Godot MCP:") && !l.text.contains("MCP")) {
+			continue;
+		}
+		eligible++;
+	}
+	int skip = p_limit > 0 ? MAX(0, eligible - p_limit) : 0;
+	int index = 0;
+	for (const McpLogLine &l : mcp_log_ring) {
+		if (p_mcp_only && !l.text.contains("Godot MCP:") && !l.text.contains("MCP")) {
+			continue;
+		}
+		if (index++ < skip) {
+			continue;
+		}
+		Dictionary d;
+		d["level"] = l.is_error ? "error" : (l.is_warning ? "warning" : "info");
+		d["text"] = l.text;
+		d["msec"] = (double)l.msec;
+		out.append(d);
+	}
+	return out;
+}
+
 Array mcp_log_errors_since(uint64_t p_seq) {
 	Array out;
 	std::lock_guard<std::mutex> lk(mcp_log_mu);

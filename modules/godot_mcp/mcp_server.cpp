@@ -82,6 +82,7 @@ void McpServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("start_server"), &McpServer::start_server);
 	ClassDB::bind_method(D_METHOD("stop_server"), &McpServer::stop_server);
 	ClassDB::bind_method(D_METHOD("is_running"), &McpServer::is_running);
+	ClassDB::bind_method(D_METHOD("get_last_error"), &McpServer::get_last_error);
 	ClassDB::bind_method(D_METHOD("start_if_enabled"), &McpServer::start_if_enabled);
 	ClassDB::bind_method(D_METHOD("apply_config"), &McpServer::apply_config);
 	ClassDB::bind_method(D_METHOD("set_enabled", "enabled"), &McpServer::set_enabled);
@@ -315,6 +316,7 @@ void McpServer::start_server() {
 	if (running) {
 		return;
 	}
+	last_error = String();
 	_update_from_settings();
 	ensure_public_secrets();
 	cfg_port = get_port();
@@ -331,7 +333,8 @@ void McpServer::start_server() {
 	http = std::make_unique<MCPHttpServer>(this);
 	if (!http->start()) {
 		http.reset();
-		ERR_PRINT(vformat("Godot MCP: gagal mengikat %s:%d", get_bind(), get_port()));
+		last_error = vformat("Gagal mengikat %s:%d", get_bind(), get_port());
+		ERR_PRINT("Godot MCP: " + last_error);
 		return;
 	}
 	running = true;
@@ -354,6 +357,7 @@ void McpServer::start_server() {
 }
 
 void McpServer::stop_server() {
+	last_error = String();
 	if (!running) {
 		return;
 	}

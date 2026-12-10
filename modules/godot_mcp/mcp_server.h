@@ -51,6 +51,7 @@ public:
 	void stop_server();
 
 	bool is_running() const { return running; }
+	String get_last_error() const { return last_error; }
 	int get_port() const;
 	String get_bind() const;
 	bool get_enabled() const;
@@ -94,6 +95,7 @@ private:
 
 	std::unique_ptr<MCPHttpServer> http;
 	bool running = false;
+	String last_error;
 	bool tick_connected = false;
 	bool notch_watched = false;
 	uint64_t last_tick = 0;
