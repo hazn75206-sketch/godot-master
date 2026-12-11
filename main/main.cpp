@@ -4887,7 +4887,7 @@ int Main::start() {
 
 					bool has_splash_image = splash_image.is_valid() && !splash_image->is_empty();
 					if (!has_splash_image && splash_show_image) {
-						splash_image = memnew(Image(boot_splash_png));
+						splash_image = memnew(Image(boot_splash_png, sizeof(boot_splash_png)));
 						has_splash_image = true;
 					}
 
