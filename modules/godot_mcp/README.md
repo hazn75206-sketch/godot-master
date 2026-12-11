@@ -11,6 +11,7 @@ AI agent bisa mengontrol editor dan membuat game: scene, node, script, run game,
 - **Aktivasi cepat**: tombol **MCP** dengan indikator merah/hijau di toolbar utama, tepat setelah Main Menu. Klik untuk membuka panel MCP, lalu nyalakan/matikan server dari sana. Setting `network/mcp/enabled` tetap tersedia di Editor > Editor Settings.
 - **Notifikasi Android**: "Server MCP hidup" + tombol **"Salin URL MCP"** dan **"Matikan server"**. URL yang disalin adalah URL relay permanen jika tunnel aktif.
 - **Token auth**: `network/mcp/token`; jika diisi, semua request wajib `Authorization: Bearer <token>`. Token dibuat otomatis saat tunnel publik pertama kali diaktifkan.
+- **Kosongkan token**: token otomatis dikosongkan saat tunnel publik dimatikan, tanpa konfirmasi. MCP lokal/LAN lalu bisa diakses tanpa header `Authorization`. Tombol **Kosongkan** di tab **Konfigurasi** juga menghapus token kapan saja.
 - **MCP developer tools**: project info, filesystem access **tanpa batas project** (path absolut selama diizinkan Android), modeling, material/lighting, camera, UI, scene hierarchy/editing, node property inspection, script creation/checking, resource validation, error/log diagnostics, run/stop game, screenshots, batch execution, dan `editor_mobile_info`. Tidak ada pembatasan grup tool; akses dikendalikan oleh token/URL.
 - **Notifikasi MCP ke client**: `notifications/scene_changed`, `notifications/game_started`, `notifications/game_stopped`
 

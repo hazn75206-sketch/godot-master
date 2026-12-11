@@ -14,6 +14,7 @@ class PopupPanel;
 class RichTextLabel;
 class ScrollContainer;
 class SpinBox;
+class TabContainer;
 class TextureRect;
 class VBoxContainer;
 
@@ -25,16 +26,19 @@ class McpTopBarPlugin : public EditorPlugin {
 	PopupPanel *popup = nullptr;
 	ScrollContainer *popup_scroll = nullptr;
 	VBoxContainer *popup_content = nullptr;
+	TabContainer *tabs = nullptr;
 
 	TextureRect *state_dot = nullptr;
 	Label *status_label = nullptr;
 	Label *detail_label = nullptr;
 	RichTextLabel *url_value = nullptr;
 	Label *scope_label = nullptr;
+	Label *token_state_label = nullptr;
 	Button *toggle_button = nullptr;
 	Button *copy_button = nullptr;
 	Button *apply_button = nullptr;
 	Button *settings_button = nullptr;
+	Button *clear_token_button = nullptr;
 	OptionButton *transport_option = nullptr;
 	OptionButton *bind_option = nullptr;
 	OptionButton *log_option = nullptr;
@@ -59,6 +63,8 @@ class McpTopBarPlugin : public EditorPlugin {
 	void _on_copy_pressed();
 	void _on_apply_pressed();
 	void _on_open_settings_pressed();
+	void _on_clear_token_pressed();
+	void _clear_token();
 	void _on_tunnel_toggled(bool p_pressed);
 	void _on_option_changed(int p_index);
 	void _on_port_changed(double p_value);

@@ -18,7 +18,7 @@
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/check_box.h"
-#include "scene/gui/foldable_container.h"
+#include "scene/gui/tab_container.h"
 #include "scene/gui/grid_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
@@ -37,6 +37,7 @@
 static const Color MCP_STATUS_GREEN = Color(0.37f, 1.0f, 0.59f);
 static const Color MCP_STATUS_RED = Color(1.0f, 0.37f, 0.37f);
 static const Color MCP_STATUS_MUTED = Color(0.72f, 0.72f, 0.72f);
+static const Color MCP_STATUS_WARNING = Color(1.0f, 0.78f, 0.35f);
 
 static Label *_make_section_label(Control *p_owner, const String &p_text) {
 	Label *label = memnew(Label);
@@ -163,6 +164,11 @@ void McpTopBarPlugin::_update_status() {
 	}
 	if (scope_label) {
 		scope_label->set_text(server->get_bind_mode() == 1 ? TTRC("Bind: Localhost") : TTRC("Bind: LAN"));
+	}
+	if (token_state_label) {
+		const bool has_token = !server->get_token().is_empty();
+		token_state_label->set_text(has_token ? TTRC("Token: aktif") : TTRC("Token: kosong — MCP lokal terbuka"));
+		token_state_label->add_theme_color_override("font_color", has_token ? MCP_STATUS_MUTED : MCP_STATUS_WARNING);
 	}
 	if (toggle_button) {
 		toggle_button->set_disabled(false);
@@ -305,10 +311,34 @@ void McpTopBarPlugin::_on_open_settings_pressed() {
 	}
 }
 
-void McpTopBarPlugin::_on_tunnel_toggled(bool p_pressed) {
-	if (!updating) {
-		_apply_fields();
+void McpTopBarPlugin::_on_clear_token_pressed() {
+	_clear_token();
+}
+
+void McpTopBarPlugin::_clear_token() {
+	if (tunnel_check) {
+		tunnel_check->set_pressed_no_signal(false);
 	}
+	if (token_edit) {
+		token_edit->set_text(String());
+	}
+	_apply_fields();
+	_refresh_fields();
+	mcp_log_append("[MCP] Bearer token dikosongkan. Akses MCP lokal tanpa Authorization.", false, false);
+	_update_button();
+	_update_status();
+	_update_log();
+}
+
+void McpTopBarPlugin::_on_tunnel_toggled(bool p_pressed) {
+	if (updating) {
+		return;
+	}
+	if (!p_pressed && token_edit) {
+		token_edit->set_text(String());
+	}
+	_apply_fields();
+	_refresh_fields();
 }
 
 void McpTopBarPlugin::_on_option_changed(int p_index) {
@@ -391,8 +421,14 @@ void McpTopBarPlugin::_setup_popup() {
 	popup_content->add_theme_constant_override("separation", int(10 * EDSCALE));
 	popup_scroll->add_child(popup_content);
 
-	HBoxContainer *header = memnew(HBoxContainer);
-	header->add_theme_constant_override("separation", int(10 * EDSCALE));
+	PanelContainer *status_panel = memnew(PanelContainer);
+	VBoxContainer *status_box = memnew(VBoxContainer);
+	status_box->add_theme_constant_override("separation", int(6 * EDSCALE));
+	status_panel->add_child(status_box);
+	HBoxContainer *status_row = memnew(HBoxContainer);
+	status_row->add_theme_constant_override("separation", int(10 * EDSCALE));
+	status_box->add_child(status_row);
+
 	Ref<Texture2D> mcp_icon;
 	if (button->has_theme_icon(SNAME("Mcp"), EditorStringName(EditorIcons))) {
 		mcp_icon = button->get_theme_icon(SNAME("Mcp"), EditorStringName(EditorIcons));
@@ -403,7 +439,7 @@ void McpTopBarPlugin::_setup_popup() {
 		header_icon->set_expand_mode(TextureRect::EXPAND_IGNORE_SIZE);
 		header_icon->set_stretch_mode(TextureRect::STRETCH_KEEP_ASPECT_CENTERED);
 		header_icon->set_custom_minimum_size(Size2(28, 28) * EDSCALE);
-		header->add_child(header_icon);
+		status_row->add_child(header_icon);
 	}
 
 	VBoxContainer *header_text = memnew(VBoxContainer);
@@ -432,22 +468,33 @@ void McpTopBarPlugin::_setup_popup() {
 	status_label->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 	state_row->add_child(status_label);
 	header_text->add_child(state_row);
-	header->add_child(header_text);
-	popup_content->add_child(header);
+	status_row->add_child(header_text);
+
+	toggle_button = memnew(Button);
+	toggle_button->set_custom_minimum_size(Size2(168, 38) * EDSCALE);
+	toggle_button->set_focus_mode(Control::FOCUS_ALL);
+	toggle_button->connect(SceneStringName(pressed), callable_mp(this, &McpTopBarPlugin::_on_toggle_pressed));
+	status_row->add_child(toggle_button);
 
 	detail_label = memnew(Label);
 	detail_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	detail_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	popup_content->add_child(detail_label);
+	status_box->add_child(detail_label);
+	popup_content->add_child(status_panel);
 
-	toggle_button = memnew(Button);
-	toggle_button->set_custom_minimum_size(Size2(0, 42 * EDSCALE));
-	toggle_button->set_focus_mode(Control::FOCUS_ALL);
-	toggle_button->connect(SceneStringName(pressed), callable_mp(this, &McpTopBarPlugin::_on_toggle_pressed));
-	popup_content->add_child(toggle_button);
+	tabs = memnew(TabContainer);
+	tabs->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	tabs->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	tabs->set_custom_minimum_size(Size2(0, 300 * EDSCALE));
+	popup_content->add_child(tabs);
 
-	popup_content->add_child(memnew(HSeparator));
-	popup_content->add_child(_make_section_label(popup_content, TTRC("Koneksi")));
+	VBoxContainer *connect_page = memnew(VBoxContainer);
+	connect_page->set_name("Koneksi");
+	connect_page->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	connect_page->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	connect_page->add_theme_constant_override("separation", int(8 * EDSCALE));
+	tabs->add_child(connect_page);
+	tabs->set_tab_title(0, TTRC("Koneksi"));
 
 	PanelContainer *endpoint_panel = memnew(PanelContainer);
 	VBoxContainer *endpoint_box = memnew(VBoxContainer);
@@ -483,52 +530,119 @@ void McpTopBarPlugin::_setup_popup() {
 
 	scope_label = memnew(Label);
 	endpoint_box->add_child(scope_label);
-	popup_content->add_child(endpoint_panel);
+	token_state_label = memnew(Label);
+	endpoint_box->add_child(token_state_label);
+	connect_page->add_child(endpoint_panel);
 
-	popup_content->add_child(memnew(HSeparator));
-	popup_content->add_child(_make_section_label(popup_content, TTRC("Konfigurasi")));
+	Control *connect_spacer = memnew(Control);
+	connect_spacer->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	connect_spacer->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	connect_page->add_child(connect_spacer);
 
-	GridContainer *config_grid = memnew(GridContainer);
-	config_grid->set_columns(2);
-	config_grid->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	config_grid->add_theme_constant_override("h_separation", int(10 * EDSCALE));
-	config_grid->add_theme_constant_override("v_separation", int(8 * EDSCALE));
+	VBoxContainer *config_page = memnew(VBoxContainer);
+	config_page->set_name("Konfigurasi");
+	config_page->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	config_page->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	config_page->add_theme_constant_override("separation", int(8 * EDSCALE));
+	tabs->add_child(config_page);
+	tabs->set_tab_title(1, TTRC("Konfigurasi"));
 
-	config_grid->add_child(_make_field_label(TTRC("Transport")));
+	HBoxContainer *config_columns = memnew(HBoxContainer);
+	config_columns->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	config_columns->add_theme_constant_override("separation", int(14 * EDSCALE));
+	config_page->add_child(config_columns);
+
+	VBoxContainer *server_column = memnew(VBoxContainer);
+	server_column->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	server_column->add_theme_constant_override("separation", int(6 * EDSCALE));
+	config_columns->add_child(server_column);
+	server_column->add_child(_make_section_label(server_column, TTRC("Server")));
+
+	GridContainer *server_grid = memnew(GridContainer);
+	server_grid->set_columns(2);
+	server_grid->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	server_grid->add_theme_constant_override("h_separation", int(10 * EDSCALE));
+	server_grid->add_theme_constant_override("v_separation", int(8 * EDSCALE));
+	server_column->add_child(server_grid);
+
+	server_grid->add_child(_make_field_label(TTRC("Transport")));
 	transport_option = memnew(OptionButton);
 	transport_option->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	transport_option->add_item(TTRC("Keduanya (HTTP + SSE)"));
 	transport_option->add_item(TTRC("Hanya Streamable HTTP"));
 	transport_option->add_item(TTRC("Hanya SSE"));
 	transport_option->connect(SceneStringName(item_selected), callable_mp(this, &McpTopBarPlugin::_on_option_changed));
-	config_grid->add_child(transport_option);
+	server_grid->add_child(transport_option);
 
-	config_grid->add_child(_make_field_label(TTRC("Bind")));
+	server_grid->add_child(_make_field_label(TTRC("Bind")));
 	bind_option = memnew(OptionButton);
 	bind_option->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	bind_option->add_item(TTRC("LAN (bisa diakses perangkat lain)"));
 	bind_option->add_item(TTRC("Hanya Localhost"));
 	bind_option->connect(SceneStringName(item_selected), callable_mp(this, &McpTopBarPlugin::_on_option_changed));
-	config_grid->add_child(bind_option);
+	server_grid->add_child(bind_option);
 
-	config_grid->add_child(_make_field_label(TTRC("Port")));
+	server_grid->add_child(_make_field_label(TTRC("Port")));
 	port_spin = memnew(SpinBox);
 	port_spin->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	port_spin->set_min(1);
 	port_spin->set_max(65535);
 	port_spin->set_step(1);
 	port_spin->connect(SceneStringName(value_changed), callable_mp(this, &McpTopBarPlugin::_on_port_changed));
-	config_grid->add_child(port_spin);
+	server_grid->add_child(port_spin);
 
-	config_grid->add_child(_make_field_label(TTRC("Log")));
+	server_grid->add_child(_make_field_label(TTRC("Log")));
 	log_option = memnew(OptionButton);
 	log_option->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	log_option->add_item(TTRC("Diam"));
 	log_option->add_item(TTRC("Hanya koneksi"));
 	log_option->add_item(TTRC("Semua"));
 	log_option->connect(SceneStringName(item_selected), callable_mp(this, &McpTopBarPlugin::_on_option_changed));
-	config_grid->add_child(log_option);
-	popup_content->add_child(config_grid);
+	server_grid->add_child(log_option);
+
+	VBoxContainer *tunnel_column = memnew(VBoxContainer);
+	tunnel_column->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	tunnel_column->add_theme_constant_override("separation", int(6 * EDSCALE));
+	config_columns->add_child(tunnel_column);
+	tunnel_column->add_child(_make_section_label(tunnel_column, TTRC("Tunnel & Auth")));
+
+	tunnel_check = memnew(CheckBox);
+	tunnel_check->set_text(TTRC("Tunnel publik + relay permanen"));
+	tunnel_check->connect(SceneStringName(toggled), callable_mp(this, &McpTopBarPlugin::_on_tunnel_toggled));
+	tunnel_column->add_child(tunnel_check);
+
+	tunnel_column->add_child(_make_field_label(TTRC("Relay URL")));
+	relay_edit = memnew(LineEdit);
+	relay_edit->set_placeholder("https://godot-mcp-relay.vercel.app");
+	tunnel_column->add_child(relay_edit);
+
+	tunnel_column->add_child(_make_field_label(TTRC("Connect code")));
+	code_edit = memnew(LineEdit);
+	code_edit->set_secret(true);
+	code_edit->set_placeholder(TTRC("Dibuat otomatis"));
+	tunnel_column->add_child(code_edit);
+
+	tunnel_column->add_child(_make_field_label(TTRC("Bearer token")));
+	HBoxContainer *token_row = memnew(HBoxContainer);
+	token_row->add_theme_constant_override("separation", int(8 * EDSCALE));
+	token_edit = memnew(LineEdit);
+	token_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	token_edit->set_secret(true);
+	token_edit->set_placeholder(TTRC("Opsional"));
+	token_row->add_child(token_edit);
+	clear_token_button = memnew(Button);
+	clear_token_button->set_text(TTRC("Kosongkan token"));
+	clear_token_button->set_tooltip_text(TTRC("Kosongkan Bearer token dan matikan tunnel publik."));
+	clear_token_button->set_accessibility_name(TTRC("Kosongkan Bearer token"));
+	clear_token_button->set_custom_minimum_size(Size2(0, 36 * EDSCALE));
+	clear_token_button->connect(SceneStringName(pressed), callable_mp(this, &McpTopBarPlugin::_on_clear_token_pressed));
+	token_row->add_child(clear_token_button);
+	tunnel_column->add_child(token_row);
+
+	Control *config_spacer = memnew(Control);
+	config_spacer->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	config_spacer->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	config_page->add_child(config_spacer);
 
 	HBoxContainer *config_actions = memnew(HBoxContainer);
 	config_actions->add_theme_constant_override("separation", int(8 * EDSCALE));
@@ -545,45 +659,20 @@ void McpTopBarPlugin::_setup_popup() {
 	settings_button->set_custom_minimum_size(Size2(0, 38 * EDSCALE));
 	settings_button->connect(SceneStringName(pressed), callable_mp(this, &McpTopBarPlugin::_on_open_settings_pressed));
 	config_actions->add_child(settings_button);
-	popup_content->add_child(config_actions);
+	config_page->add_child(config_actions);
 
-	FoldableContainer *advanced = memnew(FoldableContainer);
-	advanced->set_title(TTRC("Lanjutan"));
-	advanced->set_folded(true);
-	VBoxContainer *advanced_box = memnew(VBoxContainer);
-	advanced_box->add_theme_constant_override("separation", int(6 * EDSCALE));
+	VBoxContainer *activity_page = memnew(VBoxContainer);
+	activity_page->set_name("Aktivitas");
+	activity_page->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	activity_page->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	activity_page->add_theme_constant_override("separation", int(8 * EDSCALE));
+	tabs->add_child(activity_page);
+	tabs->set_tab_title(2, TTRC("Aktivitas"));
 
-	advanced_box->add_child(_make_field_label(TTRC("Bearer token")));
-	token_edit = memnew(LineEdit);
-	token_edit->set_secret(true);
-	token_edit->set_placeholder(TTRC("Opsional"));
-	advanced_box->add_child(token_edit);
-
-	tunnel_check = memnew(CheckBox);
-	tunnel_check->set_text(TTRC("Tunnel publik + relay permanen"));
-	tunnel_check->connect(SceneStringName(toggled), callable_mp(this, &McpTopBarPlugin::_on_tunnel_toggled));
-	advanced_box->add_child(tunnel_check);
-
-	advanced_box->add_child(_make_field_label(TTRC("Relay URL")));
-	relay_edit = memnew(LineEdit);
-	relay_edit->set_placeholder("https://godot-mcp-relay.vercel.app");
-	advanced_box->add_child(relay_edit);
-
-	advanced_box->add_child(_make_field_label(TTRC("Connect code")));
-	code_edit = memnew(LineEdit);
-	code_edit->set_secret(true);
-	code_edit->set_placeholder(TTRC("Dibuat otomatis"));
-	advanced_box->add_child(code_edit);
-
-	advanced->add_child(advanced_box);
-	popup_content->add_child(advanced);
-
-	popup_content->add_child(memnew(HSeparator));
-	FoldableContainer *activity = memnew(FoldableContainer);
-	activity->set_title(TTRC("Aktivitas"));
-	activity->set_folded(true);
 	log_view = memnew(RichTextLabel);
-	log_view->set_custom_minimum_size(Size2(0, 150 * EDSCALE));
+	log_view->set_custom_minimum_size(Size2(0, 240 * EDSCALE));
+	log_view->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	log_view->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	log_view->set_scroll_active(true);
 	log_view->set_scroll_follow(true);
 	log_view->set_selection_enabled(true);
@@ -598,8 +687,7 @@ void McpTopBarPlugin::_setup_popup() {
 	if (mono_size > 0) {
 		log_view->add_theme_font_size_override("normal_font_size", mono_size);
 	}
-	activity->add_child(log_view);
-	popup_content->add_child(activity);
+	activity_page->add_child(log_view);
 
 	_refresh_fields();
 	_update_status();
@@ -623,12 +711,12 @@ void McpTopBarPlugin::_open_popup() {
 	const int edge = MAX(6, int(8 * EDSCALE));
 	const int max_width = MAX(240, usable.size.x - edge * 2);
 	const int max_height = MAX(200, usable.size.y - edge * 2);
-	const int width = MIN(MAX(300, int(430 * EDSCALE)), max_width);
+	const int width = MIN(MAX(320, int(620 * EDSCALE)), max_width);
 	const int inner_width = MAX(1, width - int(28 * EDSCALE));
 	popup_content->set_custom_minimum_size(Size2(inner_width, 0));
 	popup_content->reset_size();
 	const int wanted_height = popup_content->get_combined_minimum_size().y + int(28 * EDSCALE);
-	const int height = CLAMP(wanted_height, MIN(int(240 * EDSCALE), max_height), max_height);
+	const int height = CLAMP(wanted_height, MIN(int(320 * EDSCALE), max_height), max_height);
 
 	const Point2i button_pos = button->get_screen_position();
 	const Size2i button_size = button->get_size();

@@ -102,6 +102,8 @@ private:
 	uint64_t last_fs_poll_msec = 0;
 	uint64_t last_pushed_error_seq = 0;
 	bool was_playing = false;
+	bool public_tunnel_was_enabled = false;
+	bool public_tunnel_state_initialized = false;
 
 	String protocol_version = "2025-06-18";
 	String server_name = "godot-mcp";

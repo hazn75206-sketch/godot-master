@@ -734,6 +734,20 @@ void McpServer::_tick() {
 		return;
 	}
 	last_tick = now;
+
+	const bool public_tunnel_enabled = get_public_tunnel();
+	if (!public_tunnel_state_initialized) {
+		public_tunnel_was_enabled = public_tunnel_enabled;
+		public_tunnel_state_initialized = true;
+	} else if (public_tunnel_was_enabled && !public_tunnel_enabled) {
+		EditorSettings *es = EditorSettings::get_singleton();
+		if (es && es->has_setting("network/mcp/token") && !String(es->get_setting("network/mcp/token")).strip_edges().is_empty()) {
+			es->set_setting("network/mcp/token", String());
+			es->save();
+		}
+	}
+	public_tunnel_was_enabled = public_tunnel_enabled;
+
 #ifdef TOOLS_ENABLED
 	// Toggle notch berlaku instan: awasi perubahan Editor Settings (tanpa poll nilai).
 	if (!notch_watched) {
