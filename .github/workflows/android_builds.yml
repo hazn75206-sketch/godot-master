@@ -71,6 +71,8 @@ jobs:
       - name: Download Perfetto
         shell: sh
         id: perfetto_sdk
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           if python ./misc/scripts/install_perfetto.py; then
             echo "PROFILER_ENABLED=perfetto" >> "$GITHUB_OUTPUT"
@@ -93,6 +95,13 @@ jobs:
           cache-name: ${{ matrix.cache-name }}
         continue-on-error: true
 
+      - name: Generate Godot editor
+        run: |
+          cd platform/android/java
+          ./gradlew generateGodotEditor
+          cd ../../..
+          ls -l bin/android_editor_builds/
+
       - name: Save Gradle cache
         if: always()
         uses: actions/cache/save@v6
@@ -102,13 +111,6 @@ jobs:
             ~/.gradle/wrapper
           key: gradle|${{ hashFiles('platform/android/java/**/*.gradle*', 'platform/android/java/gradle.properties') }}
         continue-on-error: true
-
-      - name: Generate Godot editor
-        run: |
-          cd platform/android/java
-          ./gradlew generateGodotEditor
-          cd ../../..
-          ls -l bin/android_editor_builds/
 
       - name: Release APK (per-build)
         env:
@@ -179,6 +181,8 @@ jobs:
       - name: Download Perfetto
         shell: sh
         id: perfetto_sdk
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           if python ./misc/scripts/install_perfetto.py; then
             echo "PROFILER_ENABLED=perfetto" >> "$GITHUB_OUTPUT"

@@ -11,13 +11,26 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../
 from misc.utility.color import Ansi, color_print
 
 
+PERFETTO_FALLBACK_TAG = "v59.1"
+
+
 def get_latest_tag():
     import json
 
     url = "https://api.github.com/repos/google/perfetto/releases/latest"
-    with urllib.request.urlopen(url) as response:
-        data = json.load(response)
-    return data["tag_name"]
+    request = urllib.request.Request(url)
+    token = os.environ.get("GITHUB_TOKEN")
+    if token:
+        request.add_header("Authorization", "Bearer " + token)
+        request.add_header("Accept", "application/vnd.github+json")
+
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            data = json.load(response)
+        return data["tag_name"]
+    except Exception as e:
+        print(f"Could not query the latest Perfetto release ({e}); using {PERFETTO_FALLBACK_TAG}.")
+        return PERFETTO_FALLBACK_TAG
 
 
 # Perfetto
