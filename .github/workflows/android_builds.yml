@@ -119,7 +119,7 @@ jobs:
           ls -l bin/android_editor_builds/
           TAG="mcp-editor-$(date +%Y%m%d-%H%M)-${GITHUB_SHA:0:7}"
           gh release create "$TAG" bin/android_editor_builds/*.apk \
-            --title "Godot 4.8-dev Editor arm64 (MCP) $TAG" \
+            --title "Godot 4.8-stable Editor arm64 (MCP) $TAG" \
             --notes "Download APK langsung (bukan zip). Setelah editor terbuka, aktifkan MCP di Editor > Editor Settings > mcp. URL LAN tampil di notifikasi 'Server MCP hidup' (pilih 'Salin URL MCP')."
           APK=$(ls bin/android_editor_builds/*.apk | head -1)
           APKNAME=$(basename "$APK")
@@ -243,7 +243,7 @@ jobs:
         run: |
           TAG="mcp-templates-$(date +%Y%m%d-%H%M)-${GITHUB_SHA:0:7}"
           gh release create "$TAG" bin/custom_android_export_templates.zip \
-            --title "Godot 4.8-dev Android export templates (MCP) $TAG" \
+            --title "Godot 4.8-stable Android export templates (MCP) $TAG" \
             --notes "Custom Android export templates arm64. Install via Editor > Manage Export Templates > Install from File. Pakai ini agar animasi splash dan opsi launcher splash ikut ke APK game."
           echo "### Android export templates" >> "$GITHUB_STEP_SUMMARY"
           echo "[custom_android_export_templates.zip](https://github.com/${{ github.repository }}/releases/download/$TAG/custom_android_export_templates.zip)" >> "$GITHUB_STEP_SUMMARY"
