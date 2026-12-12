@@ -57,7 +57,7 @@ final class McpTunnel {
 		relayRegistered = false;
 		publicMcpUrl = null;
 		relayError = null;
-		permanentUrl = relayUrl.isEmpty() || connectCode.isEmpty() ? null : relayUrl + "/api/mcp/" + connectCode;
+		permanentUrl = relayUrl.isEmpty() || connectCode.isEmpty() ? null : relayUrl + "/api/mcp";
 
 		if (oldRegistered && !oldCode.isEmpty() && (!oldCode.equals(connectCode) || !oldRelay.equals(relayUrl))) {
 			spawnUnregister(oldRelay, oldCode);
@@ -77,7 +77,7 @@ final class McpTunnel {
 
 	static String getDisplayUrl() {
 		String perm = permanentUrl;
-		if (relayRegistered && perm != null && !perm.isEmpty()) {
+		if (perm != null && !perm.isEmpty()) {
 			return perm;
 		}
 		String pub = publicMcpUrl;
@@ -92,6 +92,7 @@ final class McpTunnel {
 		generation++;
 		String oldRelay = relayUrl;
 		String oldCode = connectCode;
+		String oldPublicUrl = publicMcpUrl;
 		boolean oldRegistered = relayRegistered;
 		relayRegistered = false;
 		publicMcpUrl = null;
@@ -114,7 +115,7 @@ final class McpTunnel {
 		}
 
 		if (unregister && oldRegistered && !oldCode.isEmpty()) {
-			spawnUnregister(oldRelay, oldCode);
+			spawnOffline(oldRelay, oldCode, oldPublicUrl, token);
 		}
 	}
 
@@ -137,7 +138,7 @@ final class McpTunnel {
 			String base = reg.url.endsWith("/") ? reg.url.substring(0, reg.url.length() - 1) : reg.url;
 			publicMcpUrl = base + "/mcp";
 			if (!relayUrl.isEmpty() && !connectCode.isEmpty()) {
-				permanentUrl = relayUrl + "/api/mcp/" + connectCode;
+				permanentUrl = relayUrl + "/api/mcp";
 			}
 			Log.i(TAG, "tunnel online: " + publicMcpUrl);
 			notifyState();
@@ -212,6 +213,36 @@ final class McpTunnel {
 				relayError = e.getMessage();
 			}
 			return false;
+		} finally {
+			if (conn != null) {
+				conn.disconnect();
+			}
+		}
+	}
+
+	private static void spawnOffline(String base, String code, String tunnelUrl, String pToken) {
+		new Thread(() -> markOffline(base, code, tunnelUrl, pToken), "mcp-relay-offline").start();
+	}
+
+	private static void markOffline(String base, String code, String tunnelUrl, String pToken) {
+		if (base == null || base.isEmpty() || code == null || code.isEmpty()) {
+			return;
+		}
+		HttpURLConnection conn = null;
+		try {
+			conn = openJson(base + "/api/register", "POST", 5000);
+			JSONObject body = new JSONObject();
+			body.put("key", code);
+			body.put("tunnelUrl", tunnelUrl == null || tunnelUrl.isEmpty() ? "https://offline.invalid/mcp" : tunnelUrl);
+			body.put("token", pToken == null ? "" : pToken);
+			body.put("online", false);
+			byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+			conn.setFixedLengthStreamingMode(payload.length);
+			try (OutputStream out = conn.getOutputStream()) {
+				out.write(payload);
+			}
+			conn.getResponseCode();
+		} catch (Exception ignored) {
 		} finally {
 			if (conn != null) {
 				conn.disconnect();

@@ -1,7 +1,6 @@
 #include "mcp_server.h"
 
 #include "core/config/engine.h"
-#include "core/crypto/crypto.h"
 #include "core/object/message_queue.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -205,22 +204,7 @@ String McpServer::get_token() const {
 	return String(es->get_setting("network/mcp/token")).strip_edges();
 }
 
-static String _mcp_random_hex(int p_bytes) {
-	Ref<Crypto> crypto = Crypto::create();
-	if (crypto.is_valid()) {
-		PackedByteArray bytes = crypto->generate_random_bytes(p_bytes);
-		if (!bytes.is_empty()) {
-			return String::hex_encode_buffer(bytes.ptr(), bytes.size());
-		}
-	}
-	uint64_t seed = Time::get_singleton()->get_ticks_usec() ^ (uint64_t)(uintptr_t)Time::get_singleton();
-	String fallback;
-	for (int i = 0; i < p_bytes; i++) {
-		seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
-		fallback += String::num_int64((int)((seed >> 32) & 0xff), 16).pad_zeros(2);
-	}
-	return fallback;
-}
+static const char *MCP_PERMANENT_CONNECT_CODE = "gd_default_permanent_mcp_relay_0001";
 
 void McpServer::ensure_public_secrets() {
 	EditorSettings *es = EditorSettings::get_singleton();
@@ -228,12 +212,14 @@ void McpServer::ensure_public_secrets() {
 		return;
 	}
 	bool changed = false;
-	if (get_token().length() < 32) {
-		es->set_setting("network/mcp/token", _mcp_random_hex(32));
+	// The relay key is fixed so the public MCP URL never changes.
+	if (get_connect_code() != String(MCP_PERMANENT_CONNECT_CODE)) {
+		es->set_setting("network/mcp/connect_code", String(MCP_PERMANENT_CONNECT_CODE));
 		changed = true;
 	}
-	if (get_connect_code().length() < 32) {
-		es->set_setting("network/mcp/connect_code", "gd_" + _mcp_random_hex(48));
+	// Relay mode is tokenless: the fixed URL itself is the only secret.
+	if (!get_token().is_empty()) {
+		es->set_setting("network/mcp/token", String());
 		changed = true;
 	}
 	if (changed) {
@@ -284,6 +270,13 @@ String McpServer::get_mcp_url() const {
 	}
 	String path = get_transport() == 2 ? "/sse" : "/mcp";
 	return "http://" + host + ":" + itos(get_port()) + path;
+}
+
+String McpServer::get_public_mcp_url() const {
+	if (get_public_tunnel() && !get_relay_url().is_empty() && !get_connect_code().is_empty()) {
+		return get_relay_url() + "/api/mcp";
+	}
+	return get_mcp_url();
 }
 
 void McpServer::apply_config() {
@@ -735,19 +728,6 @@ void McpServer::_tick() {
 	}
 	last_tick = now;
 
-	const bool public_tunnel_enabled = get_public_tunnel();
-	if (!public_tunnel_state_initialized) {
-		public_tunnel_was_enabled = public_tunnel_enabled;
-		public_tunnel_state_initialized = true;
-	} else if (public_tunnel_was_enabled && !public_tunnel_enabled) {
-		EditorSettings *es = EditorSettings::get_singleton();
-		if (es && es->has_setting("network/mcp/token") && !String(es->get_setting("network/mcp/token")).strip_edges().is_empty()) {
-			es->set_setting("network/mcp/token", String());
-			es->save();
-		}
-	}
-	public_tunnel_was_enabled = public_tunnel_enabled;
-
 #ifdef TOOLS_ENABLED
 	// Toggle notch berlaku instan: awasi perubahan Editor Settings (tanpa poll nilai).
 	if (!notch_watched) {
@@ -784,10 +764,6 @@ void McpServer::_tick() {
 		String relay = get_relay_url();
 		String code = get_connect_code();
 		String tok = get_token();
-		if (pub && tok.length() < 32) {
-			apply_config();
-			return;
-		}
 		if (p != cfg_port || b != cfg_bind_mode || t != cfg_transport || pub != cfg_public_tunnel || relay != cfg_relay_url || code != cfg_connect_code || tok != cfg_token) {
 			apply_config();
 			return;

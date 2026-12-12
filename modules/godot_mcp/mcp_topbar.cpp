@@ -158,7 +158,7 @@ void McpTopBarPlugin::_update_status() {
 		detail_label->add_theme_color_override("font_color", failed ? state_color : MCP_STATUS_MUTED);
 	}
 	if (url_value) {
-		const String url = server->get_mcp_url();
+		const String url = server->get_public_mcp_url();
 		url_value->set_text(url);
 		url_value->set_tooltip_text(url);
 	}
@@ -167,7 +167,7 @@ void McpTopBarPlugin::_update_status() {
 	}
 	if (token_state_label) {
 		const bool has_token = !server->get_token().is_empty();
-		token_state_label->set_text(has_token ? TTRC("Token: aktif") : TTRC("Token: kosong — MCP lokal terbuka"));
+		token_state_label->set_text(has_token ? TTRC("Token: aktif") : TTRC("Token: kosong — relay permanen tanpa token"));
 		token_state_label->add_theme_color_override("font_color", has_token ? MCP_STATUS_MUTED : MCP_STATUS_WARNING);
 	}
 	if (toggle_button) {
@@ -287,7 +287,7 @@ void McpTopBarPlugin::_on_copy_pressed() {
 	if (!server) {
 		return;
 	}
-	DisplayServer::get_singleton()->clipboard_set(server->get_mcp_url());
+	DisplayServer::get_singleton()->clipboard_set(server->get_public_mcp_url());
 	if (copy_button) {
 		copy_button->set_text(TTRC("Tersalin"));
 	}
@@ -316,26 +316,20 @@ void McpTopBarPlugin::_on_clear_token_pressed() {
 }
 
 void McpTopBarPlugin::_clear_token() {
-	if (tunnel_check) {
-		tunnel_check->set_pressed_no_signal(false);
-	}
 	if (token_edit) {
 		token_edit->set_text(String());
 	}
 	_apply_fields();
 	_refresh_fields();
-	mcp_log_append("[MCP] Bearer token dikosongkan. Akses MCP lokal tanpa Authorization.", false, false);
+	mcp_log_append("[MCP] Bearer token dikosongkan. Relay tetap berjalan tanpa Authorization.", false, false);
 	_update_button();
 	_update_status();
 	_update_log();
 }
 
-void McpTopBarPlugin::_on_tunnel_toggled(bool p_pressed) {
+void McpTopBarPlugin::_on_tunnel_toggled(bool) {
 	if (updating) {
 		return;
-	}
-	if (!p_pressed && token_edit) {
-		token_edit->set_text(String());
 	}
 	_apply_fields();
 	_refresh_fields();
@@ -616,10 +610,12 @@ void McpTopBarPlugin::_setup_popup() {
 	relay_edit->set_placeholder("https://godot-mcp-relay.vercel.app");
 	tunnel_column->add_child(relay_edit);
 
-	tunnel_column->add_child(_make_field_label(TTRC("Connect code")));
+	tunnel_column->add_child(_make_field_label(TTRC("Key relay (internal)")));
 	code_edit = memnew(LineEdit);
+	code_edit->set_editable(false);
+	code_edit->set_tooltip_text(TTRC("Key internal relay permanen. Tidak perlu diubah."));
 	code_edit->set_secret(true);
-	code_edit->set_placeholder(TTRC("Dibuat otomatis"));
+	code_edit->set_placeholder(TTRC("Key relay permanen"));
 	tunnel_column->add_child(code_edit);
 
 	tunnel_column->add_child(_make_field_label(TTRC("Bearer token")));
@@ -632,7 +628,7 @@ void McpTopBarPlugin::_setup_popup() {
 	token_row->add_child(token_edit);
 	clear_token_button = memnew(Button);
 	clear_token_button->set_text(TTRC("Kosongkan token"));
-	clear_token_button->set_tooltip_text(TTRC("Kosongkan Bearer token dan matikan tunnel publik."));
+	clear_token_button->set_tooltip_text(TTRC("Kosongkan Bearer token. Tunnel publik tetap berjalan."));
 	clear_token_button->set_accessibility_name(TTRC("Kosongkan Bearer token"));
 	clear_token_button->set_custom_minimum_size(Size2(0, 36 * EDSCALE));
 	clear_token_button->connect(SceneStringName(pressed), callable_mp(this, &McpTopBarPlugin::_on_clear_token_pressed));

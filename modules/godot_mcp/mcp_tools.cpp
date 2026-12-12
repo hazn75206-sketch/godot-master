@@ -1585,7 +1585,7 @@ static Variant _tool_editor_state(const Dictionary &p_args) {
 		}
 	}
 	st["server_running"] = s ? s->is_running() : false;
-	st["url"] = s ? s->get_mcp_url() : String();
+	st["url"] = s ? s->get_public_mcp_url() : String();
 	st["port"] = s ? s->get_port() : -1;
 	st["enabled"] = s ? s->get_enabled() : false;
 	st["godot_version"] = Engine::get_singleton()->get_version_info().get("string", String());

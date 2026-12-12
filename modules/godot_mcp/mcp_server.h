@@ -63,6 +63,7 @@ public:
 	void apply_config();
 	void set_enabled(bool p_enabled);
 	String get_mcp_url() const;
+	String get_public_mcp_url() const;
 	bool get_public_tunnel() const;
 	String get_relay_url() const;
 	String get_connect_code() const;
@@ -102,8 +103,6 @@ private:
 	uint64_t last_fs_poll_msec = 0;
 	uint64_t last_pushed_error_seq = 0;
 	bool was_playing = false;
-	bool public_tunnel_was_enabled = false;
-	bool public_tunnel_state_initialized = false;
 
 	String protocol_version = "2025-06-18";
 	String server_name = "godot-mcp";
