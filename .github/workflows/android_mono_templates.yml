@@ -73,12 +73,31 @@ jobs:
             echo "PROFILER_ENABLED=none" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Restore SCons build cache
+        uses: actions/cache@v6
+        with:
+          path: .scons_cache
+          key: scons-${{ runner.os }}-android-mono-${{ hashFiles('SConstruct', 'core/**', 'drivers/**', 'editor/**', 'main/**', 'modules/**', 'platform/**', 'scene/**', 'servers/**', 'thirdparty/**') }}
+          restore-keys: |
+            scons-${{ runner.os }}-android-mono-
+
       - name: Build template_release mono (arm64)
         uses: ./.github/actions/godot-build
         with:
           scons-flags: ${{ env.SCONS_FLAGS }} arch=arm64 production=yes -j4 module_mono_enabled=yes mono_glue=yes profiler=${{ steps.perfetto_sdk.outputs.PROFILER_ENABLED }} swappy=${{ steps.swappy_sdk.outputs.SWAPPY_ENABLED }}
           platform: android
           target: template_release
+
+      - name: Restore Gradle cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            platform/android/java/.gradle
+          key: gradle-${{ runner.os }}-android-${{ hashFiles('platform/android/java/**/*.gradle', 'platform/android/java/gradle/wrapper/**', 'platform/android/java/gradle.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-android-
 
       - name: Generate Android mono export templates
         run: |
