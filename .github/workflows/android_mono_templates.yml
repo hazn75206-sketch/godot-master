@@ -1,0 +1,109 @@
+name: 🧩 Android Mono Templates
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  SCONS_FLAGS: >-
+    module_text_server_fb_enabled=yes
+
+jobs:
+  build-android-mono-templates:
+    runs-on: ubuntu-26.04
+    name: Android MONO export templates RELEASE (arm64, encrypted)
+    timeout-minutes: 150
+    env:
+      GODOT_SCRIPT_ENCRYPTION_KEY: ${{ secrets.GODOT_SCRIPT_ENCRYPTION_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Setup Python and SCons
+        uses: ./.github/actions/godot-deps
+
+      - name: Download Mono editor (for glue generation)
+        run: |
+          curl -fL --retry 3 -o /tmp/godot-mono.zip \
+            https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_mono_linux_x86_64.zip
+          unzip -q /tmp/godot-mono.zip -d /tmp/godot-mono
+          find /tmp/godot-mono -maxdepth 2 -type f -name "Godot_v4.8-stable_mono_linux.x86_64" -print -quit
+
+      - name: Generate mono glue
+        run: |
+          EDITOR=$(find /tmp/godot-mono -maxdepth 2 -type f -name "Godot_v4.8-stable_mono_linux.x86_64" -print -quit)
+          chmod +x "$EDITOR"
+          "$EDITOR" --headless --generate-mono-glue modules/mono/glue
+
+      - name: Download Swappy
+        shell: sh
+        id: swappy_sdk
+        run: |
+          if python ./misc/scripts/install_swappy_android.py; then
+            echo "SWAPPY_ENABLED=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Swappy installation failed, building without Swappy support."
+            echo "SWAPPY_ENABLED=no" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download Perfetto
+        shell: sh
+        id: perfetto_sdk
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if python ./misc/scripts/install_perfetto.py; then
+            echo "PROFILER_ENABLED=perfetto" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Perfetto installation failed, building without Perfetto support."
+            echo "PROFILER_ENABLED=none" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build template_release mono (arm64)
+        uses: ./.github/actions/godot-build
+        with:
+          scons-flags: ${{ env.SCONS_FLAGS }} arch=arm64 production=yes -j4 module_mono_enabled=yes mono_glue=yes profiler=${{ steps.perfetto_sdk.outputs.PROFILER_ENABLED }} swappy=${{ steps.swappy_sdk.outputs.SWAPPY_ENABLED }}
+          platform: android
+          target: template_release
+
+      - name: Generate Android mono export templates
+        run: |
+          cd platform/android/java
+          ./gradlew generateGodotMonoTemplates
+          cd ../../..
+          ls -l bin/android_monoRelease.apk bin/android_source.zip
+
+      - name: Package mono export templates
+        run: |
+          mkdir -p bin/android_templates_mono
+          cp bin/android_monoRelease.apk bin/android_templates_mono/android_release.apk
+          cp bin/android_source.zip bin/android_templates_mono/android_source.zip
+          cd bin/android_templates_mono
+          zip -r ../custom_android_export_templates_mono.zip .
+          ls -l ../custom_android_export_templates_mono.zip
+
+      - name: Release mono export templates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="templates-4.8-stable-enc-mono"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
+            --title "Godot 4.8-stable Android MONO export templates (arm64, encrypted)" \
+            --notes "Template release mono arm64 dengan SCRIPT_AES256_ENCRYPTION_KEY. android_source.zip untuk Gradle build, android_release.apk untuk prebuilt export."
+          gh release upload "$TAG" bin/custom_android_export_templates_mono.zip bin/android_monoRelease.apk bin/android_source.zip --clobber
+          echo "### Android mono export templates (encrypted release)" >> "$GITHUB_STEP_SUMMARY"
+          echo "[custom_android_export_templates_mono.zip](https://github.com/${{ github.repository }}/releases/download/$TAG/custom_android_export_templates_mono.zip)" >> "$GITHUB_STEP_SUMMARY"
