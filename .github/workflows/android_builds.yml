@@ -25,6 +25,10 @@ jobs:
             scons-flags: >-
               arch=arm64
               production=yes
+              store_release=yes
+              dev_mode=no
+              dev_build=no
+              debug_symbols=no
               -j4
 
     steps:
@@ -95,7 +99,16 @@ jobs:
           cache-name: ${{ matrix.cache-name }}
         continue-on-error: true
 
-      - name: Generate Godot editor
+      - name: Restore signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/editor.keystore"
+
+      - name: Generate Godot editor (release, signed)
+        env:
+          GODOT_ANDROID_SIGN_KEYSTORE: ${{ runner.temp }}/editor.keystore
+          GODOT_ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          GODOT_ANDROID_SIGN_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           cd platform/android/java
           ./gradlew generateGodotEditor
@@ -117,11 +130,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -l bin/android_editor_builds/
+          APK=$(ls bin/android_editor_builds/*release*.apk | head -1)
           TAG="mcp-editor-$(date +%Y%m%d-%H%M)-${GITHUB_SHA:0:7}"
-          gh release create "$TAG" bin/android_editor_builds/*.apk \
-            --title "Godot 4.8-stable Editor arm64 (MCP) $TAG" \
-            --notes "Download APK langsung (bukan zip). Setelah editor terbuka, aktifkan MCP di Editor > Editor Settings > mcp. URL LAN tampil di notifikasi 'Server MCP hidup' (pilih 'Salin URL MCP')."
-          APK=$(ls bin/android_editor_builds/*.apk | head -1)
+          gh release create "$TAG" "$APK" \
+            --title "Godot 4.8-stable Editor arm64 RELEASE (MCP) $TAG" \
+            --notes "Editor release signed, arm64. Tanpa debugger. Setelah editor terbuka, aktifkan MCP di Editor > Editor Settings > mcp. URL LAN tampil di notifikasi 'Server MCP hidup'."
           APKNAME=$(basename "$APK")
           echo "### APK editor arm64 (download langsung)" >> "$GITHUB_STEP_SUMMARY"
           echo "[$APKNAME](https://github.com/${{ github.repository }}/releases/download/$TAG/$APKNAME)" >> "$GITHUB_STEP_SUMMARY"
@@ -133,10 +146,11 @@ jobs:
           path: bin/android_editor_builds/
 
   build-android-templates:
-    if: false
     runs-on: ubuntu-26.04
-    name: Android export templates (arm64)
+    name: Android export templates RELEASE (arm64, encrypted)
     timeout-minutes: 120
+    env:
+      GODOT_SCRIPT_ENCRYPTION_KEY: ${{ secrets.GODOT_SCRIPT_ENCRYPTION_KEY }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -191,13 +205,6 @@ jobs:
             echo "PROFILER_ENABLED=none" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build template_debug (arm64)
-        uses: ./.github/actions/godot-build
-        with:
-          scons-flags: ${{ env.SCONS_FLAGS }} arch=arm64 production=yes -j4 profiler=${{ steps.perfetto_sdk.outputs.PROFILER_ENABLED }} swappy=${{ steps.swappy_sdk.outputs.SWAPPY_ENABLED }}
-          platform: android
-          target: template_debug
-
       - name: Build template_release (arm64)
         uses: ./.github/actions/godot-build
         with:
@@ -217,7 +224,7 @@ jobs:
           cd platform/android/java
           ./gradlew generateGodotTemplates
           cd ../../..
-          ls -l bin/android_debug.apk bin/android_release.apk bin/android_source.zip
+          ls -l bin/android_release.apk
 
       - name: Package custom export templates
         run: |
@@ -231,7 +238,7 @@ jobs:
           PY
           )
           mkdir -p bin/android_templates
-          cp bin/android_debug.apk bin/android_release.apk bin/android_source.zip bin/android_templates/
+          cp bin/android_release.apk bin/android_templates/
           echo "$VERSION" > bin/android_templates/version.txt
           cd bin/android_templates
           zip -r ../custom_android_export_templates.zip .
@@ -242,11 +249,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="mcp-templates-$(date +%Y%m%d-%H%M)-${GITHUB_SHA:0:7}"
-          gh release create "$TAG" bin/custom_android_export_templates.zip \
-            --title "Godot 4.8-stable Android export templates (MCP) $TAG" \
-            --notes "Custom Android export templates arm64. Install via Editor > Manage Export Templates > Install from File. Pakai ini agar animasi splash dan opsi launcher splash ikut ke APK game."
-          echo "### Android export templates" >> "$GITHUB_STEP_SUMMARY"
+          gh release create "$TAG" bin/custom_android_export_templates.zip bin/android_release.apk \
+            --title "Godot 4.8-stable Android export templates ENCRYPTED RELEASE (arm64) $TAG" \
+            --notes "Template release arm64 dengan SCRIPT_AES256_ENCRYPTION_KEY. Dipakai untuk export PCK terenkripsi. Pasang android_release.apk ke export_templates/4.8.stable atau zip via Manage Export Templates."
+          echo "### Android export templates (encrypted release)" >> "$GITHUB_STEP_SUMMARY"
           echo "[custom_android_export_templates.zip](https://github.com/${{ github.repository }}/releases/download/$TAG/custom_android_export_templates.zip)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish stable template tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          STABLE_TAG="templates-4.8-stable-enc"
+          gh release view "$STABLE_TAG" >/dev/null 2>&1 || gh release create "$STABLE_TAG" \
+            --title "Godot 4.8-stable Android export templates (arm64, encrypted)" \
+            --notes "Template release ber-enkripsi untuk build APK Sigma Flash. Asset android_release.apk dipakai CI."
+          gh release upload "$STABLE_TAG" bin/android_release.apk bin/custom_android_export_templates.zip --clobber
 
       - name: Upload artifact
         uses: ./.github/actions/upload-artifact
