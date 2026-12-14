@@ -100,7 +100,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="templates-4.8-stable-enc-mono-v2"
+          TAG="templates-4.8-stable-enc-mono-v3"
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "Godot 4.8-stable Android MONO export templates (arm64, encrypted)" \
             --notes "Template release mono arm64 dengan SCRIPT_AES256_ENCRYPTION_KEY. android_source.zip untuk Gradle build, android_release.apk untuk prebuilt export."
