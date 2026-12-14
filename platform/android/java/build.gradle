@@ -71,9 +71,6 @@ task zipGradleBuild(type: Zip) {
         '**/.gradle/**',
         '**/*.iml'
     ]), fileTree(dir: '.', includes: ['gradlew', 'gradlew.bat', 'gradle/**']))
-    from('../../../modules/mono/thirdparty/libSystem.Security.Cryptography.Native.Android.jar') {
-        into 'libs'
-    }
     include '**/*'
     archiveFileName = 'android_source.zip'
     destinationDirectory = file(binDir)
