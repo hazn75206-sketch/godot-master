@@ -224,7 +224,7 @@ jobs:
           cd platform/android/java
           ./gradlew generateGodotTemplates
           cd ../../..
-          ls -l bin/android_release.apk
+          ls -l bin/android_release.apk bin/android_source.zip
 
       - name: Package custom export templates
         run: |
@@ -238,7 +238,7 @@ jobs:
           PY
           )
           mkdir -p bin/android_templates
-          cp bin/android_release.apk bin/android_templates/
+          cp bin/android_release.apk bin/android_source.zip bin/android_templates/
           echo "$VERSION" > bin/android_templates/version.txt
           cd bin/android_templates
           zip -r ../custom_android_export_templates.zip .
@@ -249,9 +249,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="mcp-templates-$(date +%Y%m%d-%H%M)-${GITHUB_SHA:0:7}"
-          gh release create "$TAG" bin/custom_android_export_templates.zip bin/android_release.apk \
+          gh release create "$TAG" bin/custom_android_export_templates.zip bin/android_release.apk bin/android_source.zip \
             --title "Godot 4.8-stable Android export templates ENCRYPTED RELEASE (arm64) $TAG" \
-            --notes "Template release arm64 dengan SCRIPT_AES256_ENCRYPTION_KEY. Dipakai untuk export PCK terenkripsi. Pasang android_release.apk ke export_templates/4.8.stable atau zip via Manage Export Templates."
+            --notes "Template release arm64 dengan SCRIPT_AES256_ENCRYPTION_KEY. android_source.zip untuk Gradle build, android_release.apk untuk prebuilt export."
           echo "### Android export templates (encrypted release)" >> "$GITHUB_STEP_SUMMARY"
           echo "[custom_android_export_templates.zip](https://github.com/${{ github.repository }}/releases/download/$TAG/custom_android_export_templates.zip)" >> "$GITHUB_STEP_SUMMARY"
 
@@ -263,7 +263,7 @@ jobs:
           gh release view "$STABLE_TAG" >/dev/null 2>&1 || gh release create "$STABLE_TAG" \
             --title "Godot 4.8-stable Android export templates (arm64, encrypted)" \
             --notes "Template release ber-enkripsi untuk build APK Sigma Flash. Asset android_release.apk dipakai CI."
-          gh release upload "$STABLE_TAG" bin/android_release.apk bin/custom_android_export_templates.zip --clobber
+          gh release upload "$STABLE_TAG" bin/android_release.apk bin/android_source.zip bin/custom_android_export_templates.zip --clobber
 
       - name: Upload artifact
         uses: ./.github/actions/upload-artifact
