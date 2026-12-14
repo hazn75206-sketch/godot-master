@@ -797,7 +797,11 @@ class Godot private constructor(val context: Context) {
 		if (isProjectManagerHint()) {
 			return false
 		}
-		return McpServerService.keepAliveMcp()
+		return try {
+			McpServerService.keepAliveMcp()
+		} catch (_: UnsatisfiedLinkError) {
+			false
+		}
 	}
 
 	fun onDestroy(primaryHost: GodotHost) {
