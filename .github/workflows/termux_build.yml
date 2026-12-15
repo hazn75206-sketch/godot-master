@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - mcp-log-tools-shot
+      - master
     paths:
       - ".github/termux/**"
       - ".github/workflows/termux_build.yml"
