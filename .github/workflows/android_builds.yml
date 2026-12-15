@@ -133,6 +133,7 @@ jobs:
           APK=$(ls bin/android_editor_builds/*release*.apk | head -1)
           TAG="mcp-editor-$(date +%Y%m%d-%H%M)-${GITHUB_SHA:0:7}"
           gh release create "$TAG" "$APK" \
+            --target "$GITHUB_SHA" \
             --title "Godot 4.8-stable Editor arm64 RELEASE (MCP) $TAG" \
             --notes "Editor release signed, arm64. Tanpa debugger. Setelah editor terbuka, aktifkan MCP di Editor > Editor Settings > mcp. URL LAN tampil di notifikasi 'Server MCP hidup'."
           APKNAME=$(basename "$APK")
@@ -250,6 +251,7 @@ jobs:
         run: |
           TAG="mcp-templates-$(date +%Y%m%d-%H%M)-${GITHUB_SHA:0:7}"
           gh release create "$TAG" bin/custom_android_export_templates.zip bin/android_release.apk bin/android_source.zip \
+            --target "$GITHUB_SHA" \
             --title "Godot 4.8-stable Android export templates ENCRYPTED RELEASE (arm64) $TAG" \
             --notes "Template release arm64 dengan SCRIPT_AES256_ENCRYPTION_KEY. android_source.zip untuk Gradle build, android_release.apk untuk prebuilt export."
           echo "### Android export templates (encrypted release)" >> "$GITHUB_STEP_SUMMARY"
@@ -261,6 +263,7 @@ jobs:
         run: |
           STABLE_TAG="templates-4.8-stable-enc"
           gh release view "$STABLE_TAG" >/dev/null 2>&1 || gh release create "$STABLE_TAG" \
+            --target "$GITHUB_SHA" \
             --title "Godot 4.8-stable Android export templates (arm64, encrypted)" \
             --notes "Template release ber-enkripsi untuk build APK Sigma Flash. Asset android_release.apk dipakai CI."
           gh release upload "$STABLE_TAG" bin/android_release.apk bin/android_source.zip bin/custom_android_export_templates.zip --clobber
