@@ -107,10 +107,7 @@ dependencies {
 
     // .NET dependencies
     String jar = '../../../../modules/mono/thirdparty/libSystem.Security.Cryptography.Native.Android.jar'
-    String localJar = 'libs/libSystem.Security.Cryptography.Native.Android.jar'
-    if (file(localJar).exists()) {
-        monoImplementation files(localJar)
-    } else if (file(jar).exists()) {
+    if (file(jar).exists()) {
         monoImplementation files(jar)
     }
 }
