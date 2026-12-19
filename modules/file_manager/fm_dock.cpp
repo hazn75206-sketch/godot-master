@@ -223,7 +223,7 @@ void McpFileManager::_apply_theme_background() {
 	Ref<StyleBox> bg = dialog_panel->duplicate();
 	bg->set_content_margin_all(0);
 	applying_theme_background = true;
-	add_theme_stylebox_override(SNAME("panel"), bg);
+	add_theme_style_override(SNAME("panel"), bg);
 	applying_theme_background = false;
 }
 

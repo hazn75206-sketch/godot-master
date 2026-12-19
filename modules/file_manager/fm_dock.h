@@ -161,7 +161,6 @@ public:
 		for (int i = instances.size() - 1; i >= 0; i--) {
 			McpFileManagerPlugin *plugin = instances[i];
 			if (plugin && plugin->is_inside_tree()) {
-				singleton = plugin;
 				plugin->_open_manager();
 				return;
 			}
