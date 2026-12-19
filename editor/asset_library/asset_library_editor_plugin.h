@@ -111,7 +111,7 @@ class EditorAssetLibraryZoomMode : public CanvasLayer {
 	virtual void input(const Ref<InputEvent> &p_event) override;
 
 protected:
-	void _notification(int p_what) override;
+	void _notification(int p_what);
 
 public:
 	Control *remove_previews();

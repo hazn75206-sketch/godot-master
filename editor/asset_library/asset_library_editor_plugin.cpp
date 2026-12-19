@@ -31,6 +31,7 @@
 #include "asset_library_editor_plugin.h"
 
 #include "core/config/engine.h"
+#include "core/input/input_event.h"
 #include "core/io/dir_access.h"
 #include "core/io/json.h"
 #include "core/io/stream_peer_tls.h"
@@ -276,11 +277,28 @@ void EditorAssetLibraryZoomMode::_exit_zoom() {
 }
 
 void EditorAssetLibraryZoomMode::input(const Ref<InputEvent> &p_event) {
-	if (p_event.is_valid() && p_event->is_action_pressed(SNAME("ui_cancel"))) {
+	if (!p_event.is_valid()) {
+		return;
+	}
+
+	if (p_event->is_action_pressed(SNAME("ui_cancel"))) {
 		_exit_zoom();
 		if (is_inside_tree()) {
 			get_tree()->get_root()->set_input_as_handled();
 		}
+		return;
+	}
+
+	// Let pointer events reach the controls in front, but block inputs from going elsewhere.
+	Ref<InputEventMouse> m = p_event;
+	Ref<InputEventScreenTouch> t = p_event;
+	Ref<InputEventScreenDrag> d = p_event;
+	if (m.is_valid() || t.is_valid() || d.is_valid()) {
+		return;
+	}
+
+	if (is_inside_tree()) {
+		get_tree()->get_root()->set_input_as_handled();
 	}
 }
 
@@ -313,10 +331,19 @@ EditorAssetLibraryZoomMode::EditorAssetLibraryZoomMode(Control *p_previews) {
 	add_child(previews);
 	p_previews->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT, Control::PRESET_MODE_MINSIZE, 40 * EDSCALE);
 
-	Control *overlay = memnew(Control);
-	overlay->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-	overlay->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-	add_child(overlay);
+	MarginContainer *close_margin = memnew(MarginContainer);
+	close_margin->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+	close_margin->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	close_margin->add_theme_constant_override("margin_left", 16 * EDSCALE);
+	close_margin->add_theme_constant_override("margin_right", 16 * EDSCALE);
+	close_margin->add_theme_constant_override("margin_top", 16 * EDSCALE);
+	close_margin->add_theme_constant_override("margin_bottom", 16 * EDSCALE);
+	add_child(close_margin);
+
+	HBoxContainer *close_bar = memnew(HBoxContainer);
+	close_bar->set_alignment(BoxContainer::ALIGNMENT_END);
+	close_bar->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	close_margin->add_child(close_bar);
 
 	close_button = memnew(Button);
 	close_button->set_text(TTRC("Close"));
@@ -325,10 +352,11 @@ EditorAssetLibraryZoomMode::EditorAssetLibraryZoomMode(Control *p_previews) {
 	if (theme->has_icon(SNAME("Close"), SNAME("EditorIcons"))) {
 		close_button->set_button_icon(theme->get_icon(SNAME("Close"), SNAME("EditorIcons")));
 	}
-	close_button->set_anchors_and_offsets_preset(Control::PRESET_TOP_RIGHT, Control::PRESET_MODE_MINSIZE, 16 * EDSCALE);
+	close_button->set_h_size_flags(Control::SIZE_SHRINK_END);
+	close_button->set_v_size_flags(Control::SIZE_SHRINK_BEGIN);
 	close_button->set_custom_minimum_size(Size2(0, 40 * EDSCALE));
 	close_button->connect(SceneStringName(pressed), callable_mp(this, &EditorAssetLibraryZoomMode::_exit_zoom));
-	overlay->add_child(close_button);
+	close_bar->add_child(close_button);
 
 	set_process_input(true);
 }
@@ -2473,4 +2501,3 @@ AssetLibraryEditorPlugin::AssetLibraryEditorPlugin() {
 	addon_library->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	addon_library->hide();
 }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              
