@@ -268,18 +268,26 @@ Control *EditorAssetLibraryZoomMode::remove_previews() {
 	return previews;
 }
 
-void EditorAssetLibraryZoomMode::input(const Ref<InputEvent> &p_event) {
-	Ref<InputEventMouse> m = p_event;
-	if (m.is_valid()) {
+void EditorAssetLibraryZoomMode::_exit_zoom() {
+	if (!is_visible()) {
 		return;
 	}
+	hide();
+}
 
-	if (p_event->is_action_pressed(SNAME("ui_cancel"))) {
-		hide();
+void EditorAssetLibraryZoomMode::input(const Ref<InputEvent> &p_event) {
+	if (p_event.is_valid() && p_event->is_action_pressed(SNAME("ui_cancel"))) {
+		_exit_zoom();
+		if (is_inside_tree()) {
+			get_tree()->get_root()->set_input_as_handled();
+		}
 	}
+}
 
-	// Block inputs from going elsewhere.
-	get_tree()->get_root()->set_input_as_handled();
+void EditorAssetLibraryZoomMode::_notification(int p_what) {
+	if (p_what == NOTIFICATION_WM_GO_BACK_REQUEST) {
+		_exit_zoom();
+	}
 }
 
 EditorAssetLibraryZoomMode::EditorAssetLibraryZoomMode(Control *p_previews) {
@@ -298,11 +306,29 @@ EditorAssetLibraryZoomMode::EditorAssetLibraryZoomMode(Control *p_previews) {
 	ColorRect *dim = memnew(ColorRect);
 	dim->set_color(theme->get_color(SNAME("base_color"), EditorStringName(Editor)));
 	dim->set_anchors_preset(Control::PRESET_FULL_RECT);
+	dim->set_mouse_filter(Control::MOUSE_FILTER_STOP);
 	add_child(dim);
 
 	previews = p_previews;
 	add_child(previews);
 	p_previews->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT, Control::PRESET_MODE_MINSIZE, 40 * EDSCALE);
+
+	Control *overlay = memnew(Control);
+	overlay->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+	overlay->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	add_child(overlay);
+
+	close_button = memnew(Button);
+	close_button->set_text(TTRC("Close"));
+	close_button->set_tooltip_text(TTRC("Exit full view of preview images."));
+	close_button->set_accessibility_name(TTRC("Exit full view of preview images"));
+	if (theme->has_icon(SNAME("Close"), SNAME("EditorIcons"))) {
+		close_button->set_button_icon(theme->get_icon(SNAME("Close"), SNAME("EditorIcons")));
+	}
+	close_button->set_anchors_and_offsets_preset(Control::PRESET_TOP_RIGHT, Control::PRESET_MODE_MINSIZE, 16 * EDSCALE);
+	close_button->set_custom_minimum_size(Size2(0, 40 * EDSCALE));
+	close_button->connect(SceneStringName(pressed), callable_mp(this, &EditorAssetLibraryZoomMode::_exit_zoom));
+	overlay->add_child(close_button);
 
 	set_process_input(true);
 }
@@ -385,6 +411,13 @@ void EditorAssetLibraryItemDescription::_notification(int p_what) {
 			int width = zoom_button->get_size().width;
 			previous_preview->set_custom_minimum_size(Size2(width, 100 * EDSCALE));
 			next_preview->set_custom_minimum_size(Size2(width, 100 * EDSCALE));
+		} break;
+
+		case NOTIFICATION_EXIT_TREE: {
+			if (zoom_mode) {
+				zoom_mode->queue_free();
+				zoom_mode = nullptr;
+			}
 		} break;
 	}
 }
@@ -497,13 +530,23 @@ void EditorAssetLibraryItemDescription::_next_preview_pressed() {
 
 void EditorAssetLibraryItemDescription::_zoom_toggled(bool p_pressed) {
 	if (p_pressed) {
+		if (zoom_mode) {
+			return;
+		}
 		root->remove_child(previews_vbox);
+		previews_vbox->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+		preview->set_custom_minimum_size(Size2(0, 0));
 		zoom_mode = memnew(EditorAssetLibraryZoomMode(previews_vbox));
 		get_tree()->get_root()->add_child(zoom_mode);
 		zoom_mode->connect(SceneStringName(visibility_changed), callable_mp(Object::cast_to<BaseButton>(zoom_button), &BaseButton::set_pressed).bind(false));
 
 		hide();
 	} else {
+		if (!zoom_mode) {
+			return;
+		}
+		previews_vbox->set_mouse_filter(Control::MOUSE_FILTER_PASS);
+		preview->set_custom_minimum_size(Size2(640, 345) * EDSCALE);
 		root->add_child(zoom_mode->remove_previews());
 		zoom_mode->queue_free();
 		zoom_mode = nullptr;
@@ -2430,3 +2473,4 @@ AssetLibraryEditorPlugin::AssetLibraryEditorPlugin() {
 	addon_library->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	addon_library->hide();
 }
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              
