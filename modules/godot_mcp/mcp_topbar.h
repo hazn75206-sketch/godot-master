@@ -2,6 +2,7 @@
 
 #ifdef TOOLS_ENABLED
 
+#include "core/math/color.h"
 #include "editor/plugins/editor_plugin.h"
 #include "scene/resources/texture.h"
 
@@ -51,6 +52,11 @@ class McpTopBarPlugin : public EditorPlugin {
 
 	Ref<Texture2D> status_on_texture;
 	Ref<Texture2D> status_off_texture;
+	Ref<Texture2D> status_error_texture;
+	Color color_success;
+	Color color_error;
+	Color color_warning;
+	Color color_muted;
 
 	bool updating = false;
 	double refresh_accum = 0.0;
@@ -76,6 +82,7 @@ class McpTopBarPlugin : public EditorPlugin {
 	void _set_setting(const String &p_key, const Variant &p_value);
 	Variant _get_setting(const String &p_key, const Variant &p_default = Variant()) const;
 	Ref<Texture2D> _make_dot_texture(const Color &p_color) const;
+	void _refresh_theme_colors(bool p_force = false);
 
 protected:
 	void _notification(int p_what);

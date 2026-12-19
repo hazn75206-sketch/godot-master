@@ -32,12 +32,17 @@
 #include "scene/gui/spin_box.h"
 #include "scene/gui/texture_rect.h"
 #include "scene/resources/image_texture.h"
+#include "scene/resources/theme.h"
 #include "servers/display/display_server.h"
 
-static const Color MCP_STATUS_GREEN = Color(0.37f, 1.0f, 0.59f);
-static const Color MCP_STATUS_RED = Color(1.0f, 0.37f, 0.37f);
-static const Color MCP_STATUS_MUTED = Color(0.72f, 0.72f, 0.72f);
-static const Color MCP_STATUS_WARNING = Color(1.0f, 0.78f, 0.35f);
+static Color _editor_theme_color(const StringName &p_name, const Color &p_fallback) {
+	EditorNode *editor = EditorNode::get_singleton();
+	Ref<Theme> theme = editor ? editor->get_editor_theme() : Ref<Theme>();
+	if (theme.is_valid() && theme->has_color(p_name, SNAME("Editor"))) {
+		return theme->get_color(p_name, SNAME("Editor"));
+	}
+	return p_fallback;
+}
 
 static Label *_make_section_label(Control *p_owner, const String &p_text) {
 	Label *label = memnew(Label);
@@ -92,10 +97,30 @@ Ref<Texture2D> McpTopBarPlugin::_make_dot_texture(const Color &p_color) const {
 	return ImageTexture::create_from_image(image);
 }
 
+void McpTopBarPlugin::_refresh_theme_colors(bool p_force) {
+	const Color success = _editor_theme_color(SNAME("success_color"), Color(0.37f, 0.85f, 0.55f));
+	const Color error = _editor_theme_color(SNAME("error_color"), Color(0.95f, 0.42f, 0.42f));
+	const Color warning = _editor_theme_color(SNAME("warning_color"), Color(0.95f, 0.75f, 0.35f));
+	const Color font = _editor_theme_color(SNAME("font_color"), Color(0.85f, 0.85f, 0.85f));
+	Color muted = font;
+	muted.a *= 0.65f;
+	if (!p_force && success == color_success && error == color_error && warning == color_warning && muted == color_muted) {
+		return;
+	}
+	color_success = success;
+	color_error = error;
+	color_warning = warning;
+	color_muted = muted;
+	status_on_texture = _make_dot_texture(color_success);
+	status_off_texture = _make_dot_texture(color_muted);
+	status_error_texture = _make_dot_texture(color_error);
+}
+
 void McpTopBarPlugin::_update_button() {
 	if (!button) {
 		return;
 	}
+	_refresh_theme_colors();
 	McpServer *server = McpServer::get_singleton();
 	if (!server) {
 		button->set_button_icon(status_off_texture);
@@ -106,7 +131,7 @@ void McpTopBarPlugin::_update_button() {
 	const bool running = server->is_running();
 	const String error = server->get_last_error();
 	const String state = running ? TTRC("Berjalan") : (!error.is_empty() ? TTRC("Error") : TTRC("Berhenti"));
-	button->set_button_icon(running ? status_on_texture : status_off_texture);
+	button->set_button_icon(running ? status_on_texture : (!error.is_empty() ? status_error_texture : status_off_texture));
 	button->set_tooltip_text(vformat("MCP — %s", state));
 	button->set_accessibility_name(vformat("MCP — %s", state));
 	if (popup && popup->is_visible()) {
@@ -116,14 +141,19 @@ void McpTopBarPlugin::_update_button() {
 }
 
 void McpTopBarPlugin::_update_status() {
+	_refresh_theme_colors();
 	McpServer *server = McpServer::get_singleton();
 	if (!server) {
+		if (state_dot) {
+			state_dot->set_texture(status_off_texture);
+		}
 		if (status_label) {
 			status_label->set_text(TTRC("Tidak tersedia"));
-			status_label->add_theme_color_override("font_color", MCP_STATUS_RED);
+			status_label->add_theme_color_override("font_color", color_error);
 		}
 		if (detail_label) {
 			detail_label->set_text(TTRC("Server MCP tidak tersedia di build ini."));
+			detail_label->add_theme_color_override("font_color", color_muted);
 		}
 		if (toggle_button) {
 			toggle_button->set_disabled(true);
@@ -136,10 +166,10 @@ void McpTopBarPlugin::_update_status() {
 	const String error = server->get_last_error();
 	const bool failed = !running && !error.is_empty();
 	const String state = running ? TTRC("Berjalan") : (failed ? TTRC("Gagal berjalan") : TTRC("Berhenti"));
-	const Color state_color = running ? MCP_STATUS_GREEN : MCP_STATUS_RED;
+	const Color state_color = running ? color_success : (failed ? color_error : color_muted);
 
 	if (state_dot) {
-		state_dot->set_texture(running ? status_on_texture : status_off_texture);
+		state_dot->set_texture(running ? status_on_texture : (failed ? status_error_texture : status_off_texture));
 	}
 	if (status_label) {
 		status_label->set_text(state);
@@ -155,7 +185,7 @@ void McpTopBarPlugin::_update_status() {
 			detail = TTRC("Server MCP tidak aktif.");
 		}
 		detail_label->set_text(detail);
-		detail_label->add_theme_color_override("font_color", failed ? state_color : MCP_STATUS_MUTED);
+		detail_label->add_theme_color_override("font_color", failed ? color_error : color_muted);
 	}
 	if (url_value) {
 		const String url = server->get_public_mcp_url();
@@ -168,7 +198,7 @@ void McpTopBarPlugin::_update_status() {
 	if (token_state_label) {
 		const bool has_token = !server->get_token().is_empty();
 		token_state_label->set_text(has_token ? TTRC("Token: aktif") : TTRC("Token: kosong — relay permanen tanpa token"));
-		token_state_label->add_theme_color_override("font_color", has_token ? MCP_STATUS_MUTED : MCP_STATUS_WARNING);
+		token_state_label->add_theme_color_override("font_color", has_token ? color_muted : color_warning);
 	}
 	if (toggle_button) {
 		toggle_button->set_disabled(false);
@@ -352,8 +382,7 @@ void McpTopBarPlugin::_setup() {
 		return;
 	}
 
-	status_on_texture = _make_dot_texture(MCP_STATUS_GREEN);
-	status_off_texture = _make_dot_texture(MCP_STATUS_RED);
+	_refresh_theme_colors(true);
 
 	button = memnew(Button);
 	button->set_name("McpTopBarButton");
@@ -365,11 +394,6 @@ void McpTopBarPlugin::_setup() {
 	button->set_button_icon(status_off_texture);
 	button->set_tooltip_text(TTRC("Menu MCP."));
 	button->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
-	button->add_theme_color_override("icon_normal_color", Color(1, 1, 1, 1));
-	button->add_theme_color_override("icon_hover_color", Color(1, 1, 1, 1));
-	button->add_theme_color_override("icon_pressed_color", Color(1, 1, 1, 1));
-	button->add_theme_color_override("icon_hover_pressed_color", Color(1, 1, 1, 1));
-	button->add_theme_color_override("icon_disabled_color", Color(1, 1, 1, 0.5f));
 	button->connect(SceneStringName(pressed), callable_mp(this, &McpTopBarPlugin::_open_popup));
 	add_control_to_container(CONTAINER_TOOLBAR, button);
 
@@ -541,7 +565,7 @@ void McpTopBarPlugin::_setup_popup() {
 	tabs->add_child(config_page);
 	tabs->set_tab_title(1, TTRC("Konfigurasi"));
 
-	HBoxContainer *config_columns = memnew(HBoxContainer);
+	VBoxContainer *config_columns = memnew(VBoxContainer);
 	config_columns->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	config_columns->add_theme_constant_override("separation", int(14 * EDSCALE));
 	config_page->add_child(config_columns);
@@ -562,6 +586,7 @@ void McpTopBarPlugin::_setup_popup() {
 	server_grid->add_child(_make_field_label(TTRC("Transport")));
 	transport_option = memnew(OptionButton);
 	transport_option->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	transport_option->set_fit_to_longest_item(false);
 	transport_option->add_item(TTRC("Keduanya (HTTP + SSE)"));
 	transport_option->add_item(TTRC("Hanya Streamable HTTP"));
 	transport_option->add_item(TTRC("Hanya SSE"));
@@ -571,6 +596,7 @@ void McpTopBarPlugin::_setup_popup() {
 	server_grid->add_child(_make_field_label(TTRC("Bind")));
 	bind_option = memnew(OptionButton);
 	bind_option->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	bind_option->set_fit_to_longest_item(false);
 	bind_option->add_item(TTRC("LAN (bisa diakses perangkat lain)"));
 	bind_option->add_item(TTRC("Hanya Localhost"));
 	bind_option->connect(SceneStringName(item_selected), callable_mp(this, &McpTopBarPlugin::_on_option_changed));
@@ -588,6 +614,7 @@ void McpTopBarPlugin::_setup_popup() {
 	server_grid->add_child(_make_field_label(TTRC("Log")));
 	log_option = memnew(OptionButton);
 	log_option->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	log_option->set_fit_to_longest_item(false);
 	log_option->add_item(TTRC("Diam"));
 	log_option->add_item(TTRC("Hanya koneksi"));
 	log_option->add_item(TTRC("Semua"));

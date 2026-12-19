@@ -8,7 +8,7 @@ AI agent bisa mengontrol editor dan membuat game: scene, node, script, run game,
 - **Transport**: Streamable HTTP (`POST /mcp`) dan SSE (`GET /sse` + `POST /messages`) — bisa dipilih lewat setting `network/mcp/transport`
 - **Jaringan**: pilihan `network/mcp/bind_mode` = LAN (`0.0.0.0`, IP di-generate otomatis) atau Localhost saja — URL siap pakai tampil di notifikasi & bisa disalin
 - **Tunnel publik native**: `network/mcp/public_tunnel` membuka localtunnel dari dalam aplikasi, lalu mendaftarkan URL ke relay permanen. Tidak butuh Termux atau binary eksternal.
-- **Aktivasi cepat**: tombol **MCP** dengan indikator merah/hijau di toolbar utama, tepat setelah Main Menu. Klik untuk membuka panel MCP, lalu nyalakan/matikan server dari sana. Setting `network/mcp/enabled` tetap tersedia di Editor > Editor Settings.
+- **Aktivasi cepat**: tombol **MCP** dengan indikator status yang mengikuti tema editor (hijau = berjalan, merah = error, abu-abu = berhenti) di toolbar utama, tepat setelah Main Menu. Klik untuk membuka panel MCP, lalu nyalakan/matikan server dari sana. Setting `network/mcp/enabled` tetap tersedia di Editor > Editor Settings.
 - **Notifikasi Android**: "Server MCP hidup" + tombol **"Salin URL MCP"** dan **"Matikan server"**. URL yang disalin adalah URL relay permanen jika tunnel aktif.
 - **Relay tanpa token**: saat tunnel publik aktif, token dikosongkan otomatis dan URL permanen menjadi satu-satunya kunci. MCP lokal/LAN tetap bisa memakai token opsional saat tunnel publik mati.
 - **URL permanen tetap**: relay memakai key internal tetap dan URL `https://godot-mcp-relay.vercel.app/api/mcp`; matikan/nyalakan Godot tidak mengubah URL connector.

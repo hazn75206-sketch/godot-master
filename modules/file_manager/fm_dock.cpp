@@ -26,6 +26,7 @@
 #include "scene/gui/option_button.h"
 #include "scene/gui/scroll_container.h"
 #include "scene/main/window.h"
+#include "scene/resources/style_box.h"
 #include "servers/display/display_server.h"
 
 // DirAccess::make_dir_recursive is an instance method in this Godot version.
@@ -193,22 +194,47 @@ void McpFileManager::_notification(int p_what) {
 	if (p_what == NOTIFICATION_ENTER_TREE && !ui_built) {
 		ui_built = true;
 		_build_ui();
-		shortcuts.push_back("/storage/emulated/0/Documents");
-		shortcuts.push_back("/storage/emulated/0/DCIM");
-		shortcuts.push_back("/storage/emulated/0/Download");
-		shortcuts.push_back(ProjectSettings::get_singleton()->globalize_path("res://"));
+		_apply_theme_background();
+		const String project_dir = ProjectSettings::get_singleton()->globalize_path("res://").rstrip("/");
+		auto add_shortcut = [this](const String &p_path) {
+			if (!shortcuts.has(p_path)) {
+				shortcuts.push_back(p_path);
+			}
+		};
+		add_shortcut("/storage/emulated/0/Documents");
+		add_shortcut("/storage/emulated/0/DCIM");
+		add_shortcut("/storage/emulated/0/Download");
+		add_shortcut(project_dir);
 		_build_shortcuts();
 		open_dir("/storage/emulated/0/Documents");
+	} else if (p_what == NOTIFICATION_THEME_CHANGED && ui_built && !applying_theme_background) {
+		_apply_theme_background();
+		_apply_button_icons();
 	}
 }
 
+void McpFileManager::_apply_theme_background() {
+	// PanelContainer transparan di tema editor; isi dengan latar dialog editor
+	// supaya warna tidak jatuh ke clear color viewport default (#4d4d4d).
+	Ref<StyleBox> dialog_panel = get_theme_stylebox(SNAME("panel"), SNAME("AcceptDialog"));
+	if (dialog_panel.is_null()) {
+		return;
+	}
+	Ref<StyleBox> bg = dialog_panel->duplicate();
+	bg->set_content_margin_all(0);
+	applying_theme_background = true;
+	add_theme_stylebox_override(SNAME("panel"), bg);
+	applying_theme_background = false;
+}
+
 Button *McpFileManager::_make_action(const char *p_icon, const char *p_label, const char *p_tip, void (McpFileManager::*p_method)()) {
-	// Tombol flat standar editor (ikon tema + label), bukan tile kustom.
 	Button *b = memnew(Button);
 	b->set_text(p_label);
 	b->set_tooltip_text(p_tip);
 	b->set_flat(false);
-	b->set_custom_minimum_size(Vector2(96, 40));
+	b->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	b->set_custom_minimum_size(Vector2(0, 42));
+	b->set_clip_text(true);
 	if (has_theme_icon(p_icon, "EditorIcons")) {
 		b->set_button_icon(get_theme_icon(p_icon, "EditorIcons"));
 	}
@@ -250,11 +276,12 @@ void McpFileManager::_open_path(const String &path) {
 }
 
 void McpFileManager::_build_ui() {
-	// Layout berlapis agar nyaman pada layar sentuh portrait.
+	// Layout ringkas untuk layar sentuh: latar ikut tema editor, tanpa header
+	// duplikat karena judul sudah ada di title bar Window.
 	MarginContainer *outer = memnew(MarginContainer);
 	outer->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	outer->add_theme_constant_override("margin_left", 10);
-	outer->add_theme_constant_override("margin_top", 10);
+	outer->add_theme_constant_override("margin_top", 8);
 	outer->add_theme_constant_override("margin_right", 10);
 	outer->add_theme_constant_override("margin_bottom", 8);
 	add_child(outer);
@@ -265,30 +292,11 @@ void McpFileManager::_build_ui() {
 	root->add_theme_constant_override("separation", 8);
 	outer->add_child(root);
 
-	PanelContainer *header = memnew(PanelContainer);
-	root->add_child(header);
-	MarginContainer *header_margin = memnew(MarginContainer);
-	header_margin->add_theme_constant_override("margin_left", 10);
-	header_margin->add_theme_constant_override("margin_top", 7);
-	header_margin->add_theme_constant_override("margin_right", 10);
-	header_margin->add_theme_constant_override("margin_bottom", 7);
-	header->add_child(header_margin);
-	VBoxContainer *heading = memnew(VBoxContainer);
-	heading->add_theme_constant_override("separation", 1);
-	header_margin->add_child(heading);
-	Label *title = memnew(Label);
-	title->set_text("File Manager");
-	title->add_theme_font_size_override("font_size", 18);
-	heading->add_child(title);
-	Label *subtitle = memnew(Label);
-	subtitle->set_text("Kelola file perangkat dan project");
-	heading->add_child(subtitle);
-
 	HBoxContainer *nav = memnew(HBoxContainer);
 	nav->add_theme_constant_override("separation", 4);
 	root->add_child(nav);
 	btn_back = memnew(Button);
-	btn_back->set_tooltip_text("Kembali ke folder sebelumnya");
+	btn_back->set_tooltip_text("Naik satu folder");
 	btn_back->set_flat(true);
 	btn_back->set_custom_minimum_size(Vector2(42, 42));
 	btn_back->connect("pressed", callable_mp(this, &McpFileManager::_go_up));
@@ -309,7 +317,7 @@ void McpFileManager::_build_ui() {
 	nav->add_child(btn_refresh);
 	btn_refresh->set_name("NavRefresh");
 
-	ScrollContainer *crumb_scroll = memnew(ScrollContainer);
+	crumb_scroll = memnew(ScrollContainer);
 	crumb_scroll->set_vertical_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
 	crumb_scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_AUTO);
 	crumb_scroll->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -332,42 +340,36 @@ void McpFileManager::_build_ui() {
 	sort_box->add_item("Nama", 0);
 	sort_box->add_item("Ukuran", 1);
 	sort_box->add_item("Terbaru", 2);
+	sort_box->set_fit_to_longest_item(false);
 	sort_box->set_custom_minimum_size(Vector2(104, 42));
 	sort_box->connect("item_selected", callable_mp(this, &McpFileManager::_on_sort_changed));
 	search_row->add_child(sort_box);
 
-	PanelContainer *shortcut_panel = memnew(PanelContainer);
-	root->add_child(shortcut_panel);
-	ScrollContainer *shortcut_scroll = memnew(ScrollContainer);
-	shortcut_scroll->set_vertical_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
-	shortcut_scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_AUTO);
-	shortcut_panel->add_child(shortcut_scroll);
-	shortcut_bar = memnew(HBoxContainer);
-	shortcut_bar->add_theme_constant_override("separation", 5);
-	shortcut_scroll->add_child(shortcut_bar);
+	shortcut_bar = memnew(HFlowContainer);
+	shortcut_bar->add_theme_constant_override("h_separation", 5);
+	shortcut_bar->add_theme_constant_override("v_separation", 5);
+	shortcut_bar->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	root->add_child(shortcut_bar);
 
-	PanelContainer *action_panel = memnew(PanelContainer);
-	root->add_child(action_panel);
-	MarginContainer *action_margin = memnew(MarginContainer);
-	action_margin->add_theme_constant_override("margin_left", 5);
-	action_margin->add_theme_constant_override("margin_top", 5);
-	action_margin->add_theme_constant_override("margin_right", 5);
-	action_margin->add_theme_constant_override("margin_bottom", 5);
-	action_panel->add_child(action_margin);
-	HFlowContainer *actions = memnew(HFlowContainer);
-	actions->set_alignment(FlowContainer::ALIGNMENT_BEGIN);
-	actions->add_theme_constant_override("h_separation", 5);
-	actions->add_theme_constant_override("v_separation", 5);
-	action_margin->add_child(actions);
-	actions->add_child(_make_action("FileBrowse", "Buka", "Buka item terpilih", &McpFileManager::_on_open_selected));
-	actions->add_child(_make_action("ActionCopy", "Salin", "Salin item terpilih", &McpFileManager::_on_copy));
-	actions->add_child(_make_action("ActionCut", "Potong", "Pindahkan item terpilih", &McpFileManager::_on_cut));
-	actions->add_child(_make_action("ActionPaste", "Tempel", "Tempel item di folder ini", &McpFileManager::_on_paste));
-	actions->add_child(_make_action("Rename", "Ubah nama", "Ubah nama item", &McpFileManager::_on_rename));
-	actions->add_child(_make_action("Remove", "Hapus", "Hapus item terpilih", &McpFileManager::_on_delete));
-	actions->add_child(_make_action("FolderCreate", "Folder baru", "Buat folder baru", &McpFileManager::_on_mkdir));
-	actions->add_child(_make_action("Load", "Ekstrak", "Ekstrak arsip", &McpFileManager::_on_extract));
-	actions->add_child(_make_action("Info", "Info", "Lihat properti item", &McpFileManager::_on_info));
+	GridContainer *actions = memnew(GridContainer);
+	actions->set_columns(3);
+	actions->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	actions->add_theme_constant_override("h_separation", 6);
+	actions->add_theme_constant_override("v_separation", 6);
+	root->add_child(actions);
+	btn_open = _make_action("FileBrowse", "Buka", "Buka item terpilih", &McpFileManager::_on_open_selected);
+	btn_copy = _make_action("ActionCopy", "Salin", "Salin item terpilih", &McpFileManager::_on_copy);
+	btn_cut = _make_action("ActionCut", "Potong", "Pindahkan item terpilih", &McpFileManager::_on_cut);
+	btn_paste = _make_action("ActionPaste", "Tempel", "Tempel item di folder ini", &McpFileManager::_on_paste);
+	btn_rename = _make_action("Rename", "Ubah nama", "Ubah nama item", &McpFileManager::_on_rename);
+	btn_delete = _make_action("Remove", "Hapus", "Hapus item terpilih", &McpFileManager::_on_delete);
+	btn_mkdir = _make_action("FolderCreate", "Folder baru", "Buat folder baru", &McpFileManager::_on_mkdir);
+	btn_extract = _make_action("Load", "Ekstrak", "Ekstrak arsip", &McpFileManager::_on_extract);
+	btn_info = _make_action("Info", "Info", "Lihat properti item", &McpFileManager::_on_info);
+	Button *action_order[] = { btn_open, btn_copy, btn_cut, btn_paste, btn_rename, btn_delete, btn_mkdir, btn_extract, btn_info };
+	for (Button *b : action_order) {
+		actions->add_child(b);
+	}
 
 	list = memnew(McpFileTree);
 	list->set_columns(3);
@@ -376,27 +378,26 @@ void McpFileManager::_build_ui() {
 	list->set_column_title(1, "Ukuran");
 	list->set_column_title(2, "Info");
 	list->set_column_expand(0, true);
-	list->set_column_custom_minimum_width(1, 78);
-	list->set_column_custom_minimum_width(2, 132);
+	list->set_column_expand_ratio(0, 3);
+	list->set_column_clip_content(0, true);
+	list->set_column_title_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT);
+	list->set_column_custom_minimum_width(1, 70);
+	list->set_column_custom_minimum_width(2, 120);
 	list->set_hide_root(true);
 	list->set_select_mode(Tree::SELECT_MULTI);
 	list->set_allow_rmb_select(true);
 	list->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	list->connect("item_activated", callable_mp(this, &McpFileManager::_on_item_activated));
+	list->connect("item_selected", callable_mp(this, &McpFileManager::_update_action_states));
+	list->connect("nothing_selected", callable_mp(this, &McpFileManager::_update_action_states));
+	list->connect("multi_selected", callable_mp(this, &McpFileManager::_on_multi_selected));
 	root->add_child(list);
 
-	PanelContainer *status_panel = memnew(PanelContainer);
-	root->add_child(status_panel);
-	MarginContainer *status_margin = memnew(MarginContainer);
-	status_margin->add_theme_constant_override("margin_left", 8);
-	status_margin->add_theme_constant_override("margin_top", 5);
-	status_margin->add_theme_constant_override("margin_right", 8);
-	status_margin->add_theme_constant_override("margin_bottom", 5);
-	status_panel->add_child(status_margin);
 	status_label = memnew(Label);
 	status_label->set_clip_text(true);
+	status_label->set_modulate(Color(1, 1, 1, 0.8));
 	status_label->set_text("Memuat file...");
-	status_margin->add_child(status_label);
+	root->add_child(status_label);
 
 	confirm_dialog = memnew(AcceptDialog);
 	confirm_dialog->connect("confirmed", callable_mp(this, &McpFileManager::_on_confirm));
@@ -408,6 +409,14 @@ void McpFileManager::_build_ui() {
 	input_dialog->add_child(input_edit);
 	input_dialog->connect("confirmed", callable_mp(this, &McpFileManager::_on_input_confirm));
 	add_child(input_dialog);
+
+	info_dialog = memnew(AcceptDialog);
+	info_dialog->set_title("Properti");
+	info_label = memnew(Label);
+	info_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	info_label->set_custom_minimum_size(Vector2(280, 160));
+	info_dialog->add_child(info_label);
+	add_child(info_dialog);
 }
 
 void McpFileManager::_build_shortcuts() {
@@ -417,7 +426,9 @@ void McpFileManager::_build_shortcuts() {
 	}
 	for (const String &s : shortcuts) {
 		Button *b = memnew(Button);
-		b->set_text(s.get_file().is_empty() ? s : s.get_file());
+		const String project_dir = ProjectSettings::get_singleton()->globalize_path("res://").rstrip("/");
+		const bool is_project = s.rstrip("/") == project_dir;
+		b->set_text(is_project ? String("Project") : (s.get_file().is_empty() ? s : s.get_file()));
 		b->set_tooltip_text(s);
 		b->connect("pressed", callable_mp(this, &McpFileManager::_go_to).bind(s));
 		shortcut_bar->add_child(b);
@@ -452,6 +463,14 @@ void McpFileManager::_add_crumb(const String &p_label, const String &p_path) {
 	crumb_bar->add_child(b);
 }
 
+void McpFileManager::_add_crumb_separator() {
+	Label *sep = memnew(Label);
+	sep->set_text(">");
+	sep->set_modulate(Color(1, 1, 1, 0.45));
+	sep->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
+	crumb_bar->add_child(sep);
+}
+
 void McpFileManager::_refresh() {
 	for (int i = crumb_bar->get_child_count() - 1; i >= 0; i--) {
 		crumb_bar->get_child(i)->queue_free();
@@ -463,14 +482,17 @@ void McpFileManager::_refresh() {
 			continue;
 		}
 		acc += "/" + part;
+		_add_crumb_separator();
 		_add_crumb(part, acc);
 	}
+	crumb_scroll->set_deferred("scroll_horizontal", 1000000);
 	// Icon tombol nav + aksi (theme EditorIcons, hasil build modul).
 	list->clear();
 	TreeItem *troot = list->create_item();
 	Ref<DirAccess> d = DirAccess::open(current_dir);
 	if (d.is_null()) {
 		status_label->set_text("Tidak bisa dibuka (izin?): " + current_dir);
+		_update_action_states();
 		return;
 	}
 	String filter = search_box->get_text().to_lower();
@@ -506,12 +528,13 @@ void McpFileManager::_refresh() {
 		TreeItem *it = list->create_item(troot);
 		it->set_text(0, String(r["name"]));
 		it->set_text(1, is_dir ? String() : _fmt_size(uint64_t(r["size"])));
+		it->set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT);
 		String ext = String(r["name"]).get_extension().to_lower();
 		uint64_t mt = uint64_t(r["mtime"]);
 		String modified = (!is_dir && mt > 0) ? Time::get_singleton()->get_datetime_string_from_unix_time(int64_t(mt)).left(10) : String();
 		String type_label = is_dir ? "Folder" : (ext.is_empty() ? "File" : ext.to_upper());
-		it->set_text(2, modified.is_empty() ? type_label : type_label + " · " + modified);
-		it->set_tooltip_text(2, modified.is_empty() ? type_label : type_label + " — " + modified);
+		it->set_text(2, modified.is_empty() ? type_label : type_label + " - " + modified);
+		it->set_tooltip_text(2, modified.is_empty() ? type_label : type_label + " - " + modified);
 		String icon_name = _icon_for(String(r["name"]), is_dir);
 		if (has_theme_icon(icon_name, "EditorIcons")) {
 			it->set_icon(0, get_theme_icon(icon_name, "EditorIcons"));
@@ -527,8 +550,9 @@ void McpFileManager::_refresh() {
 			}
 		}
 	}
-	status_label->set_text(vformat("%d item — %s", rows.size(), current_dir));
+	status_label->set_text(vformat("%d item - %s", rows.size(), current_dir));
 	_apply_button_icons();
+	_update_action_states();
 }
 
 bool McpFileManager::_compare(const Variant &p_a, const Variant &p_b, int p_mode) {
@@ -584,9 +608,6 @@ String McpFileManager::_icon_for(const String &p_name, bool p_dir) const {
 	if (ext == "txt" || ext == "md" || ext == "log" || ext == "json" || ext == "xml" || ext == "csv") {
 		return "TextFile";
 	}
-	if (ext == "gd" || ext == "cpp" || ext == "h" || ext == "hpp" || ext == "c" || ext == "py" || ext == "js" || ext == "ts" || ext == "cs" || ext == "kt" || ext == "java" || ext == "glsl" || ext == "gdshader" || ext == "tscn" || ext == "tres" || ext == "godot") {
-		return "File";
-	}
 	return "File";
 }
 
@@ -618,6 +639,34 @@ Vector<String> McpFileManager::_selected_paths() const {
 	return out;
 }
 
+void McpFileManager::_update_action_states() {
+	Vector<String> sel = _selected_paths();
+	const int count = sel.size();
+	const bool has_sel = count > 0;
+	const bool single = count == 1;
+	bool single_archive = false;
+	if (single) {
+		const String ext = sel[0].get_extension().to_lower();
+		single_archive = ext == "zip" || ext == "tar" || ext == "gz" || ext == "tgz";
+	}
+	if (btn_open) btn_open->set_disabled(!has_sel);
+	if (btn_copy) btn_copy->set_disabled(!has_sel);
+	if (btn_cut) btn_cut->set_disabled(!has_sel);
+	if (btn_paste) btn_paste->set_disabled(clipboard.is_empty());
+	if (btn_rename) btn_rename->set_disabled(!single);
+	if (btn_delete) btn_delete->set_disabled(!has_sel);
+	if (btn_mkdir) btn_mkdir->set_disabled(current_dir.is_empty());
+	if (btn_extract) btn_extract->set_disabled(!single_archive);
+	if (btn_info) btn_info->set_disabled(!has_sel);
+}
+
+void McpFileManager::_on_multi_selected(TreeItem *p_item, int p_column, bool p_selected) {
+	(void)p_item;
+	(void)p_column;
+	(void)p_selected;
+	_update_action_states();
+}
+
 void McpFileManager::_scan_if_inside_project(const String &p_path) {
 	String proj = ProjectSettings::get_singleton()->globalize_path("res://");
 	if (p_path.begins_with(proj)) {
@@ -646,12 +695,14 @@ void McpFileManager::_on_copy() {
 	clipboard = _selected_paths();
 	clipboard_cut = false;
 	status_label->set_text(vformat("%d item disalin ke clipboard", clipboard.size()));
+	_update_action_states();
 }
 
 void McpFileManager::_on_cut() {
 	clipboard = _selected_paths();
 	clipboard_cut = true;
 	status_label->set_text(vformat("%d item dipotong ke clipboard", clipboard.size()));
+	_update_action_states();
 }
 
 void McpFileManager::_on_paste() {
@@ -696,7 +747,6 @@ void McpFileManager::_on_delete() {
 	if (sel.is_empty()) {
 		return;
 	}
-	confirm_action = "delete";
 	confirm_dialog->set_text(vformat("Hapus %d item? Tidak bisa dibatalkan.", sel.size()));
 	confirm_dialog->set_title("Hapus");
 	confirm_dialog->popup_centered();
@@ -706,7 +756,7 @@ void McpFileManager::_on_mkdir() {
 	input_action = "mkdir";
 	input_edit->set_text("Folder baru");
 	input_dialog->set_title("Folder baru");
-	input_dialog->popup_centered(Vector2i(420, 140));
+	input_dialog->popup_centered(Vector2i(300, 140));
 	input_edit->grab_focus();
 	input_edit->select_all();
 }
@@ -730,12 +780,9 @@ void McpFileManager::_on_info() {
 }
 
 void McpFileManager::_on_confirm() {
-	if (confirm_action == "delete") {
-		_do_delete(_selected_paths());
-		_refresh();
-		_scan_if_inside_project(current_dir);
-	}
-	confirm_action = "";
+	_do_delete(_selected_paths());
+	_refresh();
+	_scan_if_inside_project(current_dir);
 }
 
 void McpFileManager::_on_input_confirm() {
@@ -1183,21 +1230,13 @@ void McpFileManager::_show_info(const Vector<String> &p_src) {
 			txt += vformat("File: %s\nUkuran: %s\nDiubah: %s\n\n", s, _fmt_size(sz), dt);
 		}
 	}
-	AcceptDialog *dlg = memnew(AcceptDialog);
-	dlg->set_title("Properti");
-	Label *lb = memnew(Label);
-	lb->set_text(txt);
-	lb->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	lb->set_custom_minimum_size(Vector2(280, 160));
-	dlg->add_child(lb);
-	add_child(dlg);
-	dlg->popup_centered();
+	info_label->set_text(txt);
+	info_dialog->popup_centered();
 }
 
 void McpFileManager::_bind_methods() {
 }
 
-McpFileManagerPlugin *McpFileManagerPlugin::singleton = nullptr;
 Vector<McpFileManagerPlugin *> McpFileManagerPlugin::instances;
 
 // Constructor harus bebas efek samping: ClassDB meng-instansiasi kelas ini
@@ -1206,7 +1245,6 @@ Vector<McpFileManagerPlugin *> McpFileManagerPlugin::instances;
 // dipindah ke setup() yang hanya dipanggil dari init callback editor.
 McpFileManagerPlugin::McpFileManagerPlugin() {
 	instances.push_back(this);
-	singleton = this;
 }
 
 McpFileManagerPlugin::~McpFileManagerPlugin() {
@@ -1215,9 +1253,6 @@ McpFileManagerPlugin::~McpFileManagerPlugin() {
 			instances.remove_at(i);
 			break;
 		}
-	}
-	if (singleton == this) {
-		singleton = instances.is_empty() ? nullptr : instances[instances.size() - 1];
 	}
 }
 
@@ -1261,14 +1296,11 @@ void McpFileManagerPlugin::unhandled_key_input(const Ref<InputEvent> &p_event) {
 }
 
 void McpFileManagerPlugin::_open_manager() {
-	print_line("FM: _open_manager dipanggil");
 	EditorInterface *ei = EditorInterface::get_singleton();
 	if (!ei) {
-		print_line("FM: GAGAL - EditorInterface null");
 		return;
 	}
 	if (!win) {
-		print_line("FM: buat Window baru");
 		win = memnew(Window);
 		win->set_title("File Manager");
 		// Ukuran minimum lama 640px terlalu lebar untuk editor Android portrait.
@@ -1280,10 +1312,8 @@ void McpFileManagerPlugin::_open_manager() {
 		ei->get_base_control()->add_child(win);
 	}
 	if (win->is_visible()) {
-		print_line("FM: sembunyikan window");
 		win->hide();
 	} else {
-		print_line("FM: tampilkan window");
 		Vector2 viewport_size = ei->get_base_control()->get_viewport_rect().size;
 		int target_width = CLAMP(int(viewport_size.x * 0.96f), 320, 720);
 		int target_height = CLAMP(int(viewport_size.y * 0.86f), 420, 820);

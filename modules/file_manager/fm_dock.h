@@ -9,10 +9,13 @@
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/flow_container.h"
+#include "scene/gui/grid_container.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/panel_container.h"
+#include "scene/gui/scroll_container.h"
 #include "scene/gui/tree.h"
 #include "core/templates/vector.h"
 
@@ -43,15 +46,17 @@ class McpFileManager : public PanelContainer {
 	Vector<String> shortcuts;
 
 	HBoxContainer *crumb_bar = nullptr;
+	ScrollContainer *crumb_scroll = nullptr;
 	LineEdit *search_box = nullptr;
 	OptionButton *sort_box = nullptr;
-	HBoxContainer *shortcut_bar = nullptr;
+	HFlowContainer *shortcut_bar = nullptr;
 	McpFileTree *list = nullptr;
 	Label *status_label = nullptr;
 
 	AcceptDialog *confirm_dialog = nullptr;
-	String confirm_action;
 	AcceptDialog *input_dialog = nullptr;
+	AcceptDialog *info_dialog = nullptr;
+	Label *info_label = nullptr;
 	LineEdit *input_edit = nullptr;
 	String input_action;
 
@@ -61,11 +66,21 @@ class McpFileManager : public PanelContainer {
 	String current_dir;
 	int sort_mode = 0;
 	bool ui_built = false;
+	bool applying_theme_background = false;
 
-	// Button refs untuk _apply_button_icons
+	// Tombol aksi (grid 3x3) & tombol navigasi.
 	Button *btn_back = nullptr;
 	Button *btn_home = nullptr;
 	Button *btn_refresh = nullptr;
+	Button *btn_open = nullptr;
+	Button *btn_copy = nullptr;
+	Button *btn_cut = nullptr;
+	Button *btn_paste = nullptr;
+	Button *btn_rename = nullptr;
+	Button *btn_delete = nullptr;
+	Button *btn_mkdir = nullptr;
+	Button *btn_extract = nullptr;
+	Button *btn_info = nullptr;
 	Vector<Button *> action_buttons;
 	Vector<String> action_icon_names;
 
@@ -76,6 +91,10 @@ class McpFileManager : public PanelContainer {
 	void _go_up();
 	void _on_home();
 	void _add_crumb(const String &p_label, const String &p_path);
+	void _add_crumb_separator();
+	void _apply_theme_background();
+	void _update_action_states();
+	void _on_multi_selected(TreeItem *p_item, int p_column, bool p_selected);
 	Vector<String> _selected_paths() const;
 	String _fmt_size(uint64_t p_bytes) const;
 	String _icon_for(const String &p_name, bool p_dir) const;
@@ -136,7 +155,6 @@ public:
 	// kelas ini saat generate dokumentasi (juga di Project Manager tanpa
 	// EditorNode), jadi constructor wajib bebas efek samping.
 	void setup();
-	static McpFileManagerPlugin *get_singleton() { return singleton; }
 	static void open_file_manager() {
 		// The Inspector dock can outlive/rebuild editor plugins. Resolve a live
 		// instance at click time instead of silently relying on a stale singleton.
@@ -157,7 +175,6 @@ protected:
 	void unhandled_key_input(const Ref<InputEvent> &p_event) override;
 
 private:
-	static McpFileManagerPlugin *singleton;
 	static Vector<McpFileManagerPlugin *> instances;
 };
 
