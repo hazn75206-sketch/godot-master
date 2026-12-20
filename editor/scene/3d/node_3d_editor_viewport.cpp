@@ -6995,6 +6995,13 @@ bool Node3DEditorViewport::_handle_touch_navigation(const Ref<InputEvent> &p_eve
 		return false;
 	}
 
+	if (spatial_editor->get_tool_mode() != Node3DEditor::TOOL_MODE_PAN) {
+		if (!touch_positions.is_empty()) {
+			_reset_touch_navigation();
+		}
+		return false;
+	}
+
 	Ref<InputEventScreenTouch> touch = p_event;
 	if (touch.is_valid()) {
 		const int touch_index = touch->get_index();
