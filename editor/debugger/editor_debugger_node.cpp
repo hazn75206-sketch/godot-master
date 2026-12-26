@@ -50,7 +50,6 @@
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_theme_manager.h"
-#include "scene/gui/menu_button.h"
 #include "scene/gui/tab_container.h"
 #include "scene/resources/packed_scene.h"
 #include "servers/display/display_server.h"
@@ -245,12 +244,6 @@ void EditorDebuggerNode::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("breakpoint_toggled", PropertyInfo(Variant::STRING, "path"), PropertyInfo(Variant::INT, "line"), PropertyInfo(Variant::BOOL, "enabled")));
 	ADD_SIGNAL(MethodInfo("breakpoint_set_in_tree", PropertyInfo("script"), PropertyInfo(Variant::INT, "line"), PropertyInfo(Variant::BOOL, "enabled"), PropertyInfo(Variant::INT, "debugger")));
 	ADD_SIGNAL(MethodInfo("breakpoints_cleared_in_tree", PropertyInfo(Variant::INT, "debugger")));
-}
-
-void EditorDebuggerNode::update_layout(EditorDock::DockLayout p_layout, int p_slot) {
-	_for_all(tabs, [&](ScriptEditorDebugger *dbg) {
-		dbg->update_layout(p_layout, p_slot);
-	});
 }
 
 void EditorDebuggerNode::register_undo_redo(UndoRedo *p_undo_redo) {
@@ -497,12 +490,17 @@ void EditorDebuggerNode::_notification(int p_what) {
 void EditorDebuggerNode::_update_errors(bool p_force) {
 	int error_count = 0;
 	int warning_count = 0;
-	_for_all(tabs, [&](ScriptEditorDebugger *dbg) {
-		if (dbg->is_session_active()) {
+	for (int i = 0; i < tabs->get_tab_count(); i++) {
+		// Check for tab visibility instead of if the session is active, as this function can be called while all
+		// sessions have been closed, but the server is still running.
+		if (!tabs->is_tab_hidden(i)) {
+			ScriptEditorDebugger *dbg = Object::cast_to<ScriptEditorDebugger>(tabs->get_tab_control(i));
+			ERR_CONTINUE(!dbg);
+
 			error_count += dbg->get_error_count();
 			warning_count += dbg->get_warning_count();
 		}
-	});
+	}
 
 	if (p_force || error_count != last_error_count || warning_count != last_warning_count) {
 		_for_all(tabs, [&](ScriptEditorDebugger *dbg) {
@@ -617,22 +615,18 @@ void EditorDebuggerNode::_debug_data(const String &p_msg, const Array &p_data, i
 	}
 }
 
-void EditorDebuggerNode::set_script_debug_button(MenuButton *p_button) {
-	script_menu = p_button;
-	script_menu->set_text(TTRC("Debug"));
-	script_menu->set_switch_on_hover(true);
-	PopupMenu *p = script_menu->get_popup();
-	p->add_shortcut(ED_GET_SHORTCUT("debugger/step_into"), DEBUG_STEP);
-	p->add_shortcut(ED_GET_SHORTCUT("debugger/step_over"), DEBUG_NEXT);
-	p->add_separator();
-	p->add_shortcut(ED_GET_SHORTCUT("debugger/break"), DEBUG_BREAK);
-	p->add_shortcut(ED_GET_SHORTCUT("debugger/continue"), DEBUG_CONTINUE);
-	p->add_separator();
-	p->add_check_shortcut(ED_GET_SHORTCUT("debugger/debug_with_external_editor"), DEBUG_WITH_EXTERNAL_EDITOR);
-	p->connect(SceneStringName(id_pressed), callable_mp(this, &EditorDebuggerNode::_menu_option));
+void EditorDebuggerNode::set_script_debug_menu(PopupMenu *p_menu) {
+	script_menu = p_menu;
+	script_menu->add_shortcut(ED_GET_SHORTCUT("debugger/step_into"), DEBUG_STEP);
+	script_menu->add_shortcut(ED_GET_SHORTCUT("debugger/step_over"), DEBUG_NEXT);
+	script_menu->add_separator();
+	script_menu->add_shortcut(ED_GET_SHORTCUT("debugger/break"), DEBUG_BREAK);
+	script_menu->add_shortcut(ED_GET_SHORTCUT("debugger/continue"), DEBUG_CONTINUE);
+	script_menu->add_separator();
+	script_menu->add_check_shortcut(ED_GET_SHORTCUT("debugger/debug_with_external_editor"), DEBUG_WITH_EXTERNAL_EDITOR);
+	script_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorDebuggerNode::_menu_option));
 
 	_break_state_changed();
-	script_menu->show();
 }
 
 void EditorDebuggerNode::_break_state_changed() {
@@ -647,11 +641,10 @@ void EditorDebuggerNode::_break_state_changed() {
 	if (!script_menu) {
 		return;
 	}
-	PopupMenu *p = script_menu->get_popup();
-	p->set_item_disabled(p->get_item_index(DEBUG_NEXT), !(breaked && can_debug));
-	p->set_item_disabled(p->get_item_index(DEBUG_STEP), !(breaked && can_debug));
-	p->set_item_disabled(p->get_item_index(DEBUG_BREAK), breaked);
-	p->set_item_disabled(p->get_item_index(DEBUG_CONTINUE), !breaked);
+	script_menu->set_item_disabled(script_menu->get_item_index(DEBUG_NEXT), !(breaked && can_debug));
+	script_menu->set_item_disabled(script_menu->get_item_index(DEBUG_STEP), !(breaked && can_debug));
+	script_menu->set_item_disabled(script_menu->get_item_index(DEBUG_BREAK), breaked);
+	script_menu->set_item_disabled(script_menu->get_item_index(DEBUG_CONTINUE), !breaked);
 }
 
 void EditorDebuggerNode::_menu_option(int p_id) {
@@ -669,9 +662,9 @@ void EditorDebuggerNode::_menu_option(int p_id) {
 			debug_continue();
 		} break;
 		case DEBUG_WITH_EXTERNAL_EDITOR: {
-			bool ischecked = script_menu->get_popup()->is_item_checked(script_menu->get_popup()->get_item_index(DEBUG_WITH_EXTERNAL_EDITOR));
+			bool ischecked = script_menu->is_item_checked(script_menu->get_item_index(DEBUG_WITH_EXTERNAL_EDITOR));
 			debug_with_external_editor = !ischecked;
-			script_menu->get_popup()->set_item_checked(script_menu->get_popup()->get_item_index(DEBUG_WITH_EXTERNAL_EDITOR), !ischecked);
+			script_menu->set_item_checked(script_menu->get_item_index(DEBUG_WITH_EXTERNAL_EDITOR), !ischecked);
 			if (!initializing) {
 				EditorSettings::get_singleton()->set_project_metadata("debug_options", "debug_with_external_editor", !ischecked);
 			}
