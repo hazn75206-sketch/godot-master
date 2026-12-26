@@ -1144,8 +1144,8 @@ void McpFileManager::_do_extract_tar(const String &p_path, bool p_gzipped) {
 
 void McpFileManager::_do_extract_zip(const String &p_zip) {
 	Ref<FileAccess> io_fa;
-	zlib_filefunc_def io = zipio_create_io(&io_fa);
-	unzFile pkg = unzOpen2(p_zip.utf8().get_data(), &io);
+	zlib_filefunc64_def io = zipio_create_io(&io_fa);
+	unzFile pkg = unzOpen2_64(p_zip.utf8().get_data(), &io);
 	if (!pkg) {
 		status_label->set_text("Bukan file zip valid.");
 		return;
@@ -1155,13 +1155,13 @@ void McpFileManager::_do_extract_zip(const String &p_zip) {
 
 	// Hitung total file dulu untuk progress real
 	int total_files = 0;
-	unzFile pkg_count = unzOpen2(p_zip.utf8().get_data(), &io);
+	unzFile pkg_count = unzOpen2_64(p_zip.utf8().get_data(), &io);
 	if (pkg_count) {
 		int ret = unzGoToFirstFile(pkg_count);
 		while (ret == UNZ_OK) {
-			unz_file_info info;
+			unz_file_info64 info;
 			char fname[4096];
-			unzGetCurrentFileInfo(pkg_count, &info, fname, 4096, nullptr, 0, nullptr, 0);
+			unzGetCurrentFileInfo64(pkg_count, &info, fname, 4096, nullptr, 0, nullptr, 0);
 			String rel = String::utf8(fname);
 			if (!rel.is_absolute_path() && rel.find("..") < 0 && !rel.ends_with("/")) {
 				total_files++;
@@ -1175,9 +1175,9 @@ void McpFileManager::_do_extract_zip(const String &p_zip) {
 	int done = 0;
 	int ret = unzGoToFirstFile(pkg);
 	while (ret == UNZ_OK) {
-		unz_file_info info;
+		unz_file_info64 info;
 		char fname[4096];
-		unzGetCurrentFileInfo(pkg, &info, fname, 4096, nullptr, 0, nullptr, 0);
+		unzGetCurrentFileInfo64(pkg, &info, fname, 4096, nullptr, 0, nullptr, 0);
 		String rel = String::utf8(fname);
 		// Tolak zip-slip: path absolut atau keluar folder tujuan.
 		if (!rel.is_absolute_path() && rel.find("..") < 0 && !rel.ends_with("/")) {
@@ -1190,9 +1190,9 @@ void McpFileManager::_do_extract_zip(const String &p_zip) {
 				fm_make_dir_recursive(out.get_base_dir());
 				Ref<FileAccess> f = FileAccess::open(out, FileAccess::WRITE);
 				if (f.is_valid()) {
-					int remaining = info.uncompressed_size;
+					int64_t remaining = (int64_t)info.uncompressed_size;
 					while (remaining > 0) {
-						int to_read = MIN(CHUNK_SIZE, remaining);
+						int to_read = (int)MIN<int64_t>(CHUNK_SIZE, remaining);
 						int read = unzReadCurrentFile(pkg, chunk.ptrw(), to_read);
 						if (read <= 0) break;
 						f->store_buffer(chunk.ptr(), read);
