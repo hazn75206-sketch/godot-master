@@ -31,6 +31,7 @@
 #include "asset_library_editor_plugin.h"
 
 #include "core/config/engine.h"
+#include "core/input/input_event.h"
 #include "core/io/dir_access.h"
 #include "core/io/json.h"
 #include "core/io/stream_peer_tls.h"
@@ -267,18 +268,43 @@ Control *EditorAssetLibraryZoomMode::remove_previews() {
 	return previews;
 }
 
+void EditorAssetLibraryZoomMode::_exit_zoom() {
+	if (!is_visible()) {
+		return;
+	}
+	hide();
+}
+
 void EditorAssetLibraryZoomMode::input(const Ref<InputEvent> &p_event) {
-	Ref<InputEventMouse> m = p_event;
-	if (m.is_valid()) {
+	if (!p_event.is_valid()) {
 		return;
 	}
 
 	if (p_event->is_action_pressed(SNAME("ui_cancel"))) {
-		hide();
+		_exit_zoom();
+		if (is_inside_tree()) {
+			get_tree()->get_root()->set_input_as_handled();
+		}
+		return;
 	}
 
-	// Block inputs from going elsewhere.
-	get_tree()->get_root()->set_input_as_handled();
+	// Let pointer events reach the controls in front, but block inputs from going elsewhere.
+	Ref<InputEventMouse> m = p_event;
+	Ref<InputEventScreenTouch> t = p_event;
+	Ref<InputEventScreenDrag> d = p_event;
+	if (m.is_valid() || t.is_valid() || d.is_valid()) {
+		return;
+	}
+
+	if (is_inside_tree()) {
+		get_tree()->get_root()->set_input_as_handled();
+	}
+}
+
+void EditorAssetLibraryZoomMode::_notification(int p_what) {
+	if (p_what == NOTIFICATION_WM_GO_BACK_REQUEST) {
+		_exit_zoom();
+	}
 }
 
 EditorAssetLibraryZoomMode::EditorAssetLibraryZoomMode(Control *p_previews) {
@@ -297,11 +323,39 @@ EditorAssetLibraryZoomMode::EditorAssetLibraryZoomMode(Control *p_previews) {
 	ColorRect *dim = memnew(ColorRect);
 	dim->set_color(theme->get_color(SNAME("base_color"), EditorStringName(Editor)));
 	dim->set_anchors_preset(Control::PRESET_FULL_RECT);
+	dim->set_mouse_filter(Control::MOUSE_FILTER_STOP);
 	add_child(dim);
 
 	previews = p_previews;
 	add_child(previews);
 	p_previews->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT, Control::PRESET_MODE_MINSIZE, 40 * EDSCALE);
+
+	MarginContainer *close_margin = memnew(MarginContainer);
+	close_margin->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+	close_margin->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	close_margin->add_theme_constant_override("margin_left", 16 * EDSCALE);
+	close_margin->add_theme_constant_override("margin_right", 16 * EDSCALE);
+	close_margin->add_theme_constant_override("margin_top", 16 * EDSCALE);
+	close_margin->add_theme_constant_override("margin_bottom", 16 * EDSCALE);
+	add_child(close_margin);
+
+	HBoxContainer *close_bar = memnew(HBoxContainer);
+	close_bar->set_alignment(BoxContainer::ALIGNMENT_END);
+	close_bar->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	close_margin->add_child(close_bar);
+
+	close_button = memnew(Button);
+	close_button->set_text(TTRC("Close"));
+	close_button->set_tooltip_text(TTRC("Exit full view of preview images."));
+	close_button->set_accessibility_name(TTRC("Exit full view of preview images"));
+	if (theme->has_icon(SNAME("Close"), SNAME("EditorIcons"))) {
+		close_button->set_button_icon(theme->get_icon(SNAME("Close"), SNAME("EditorIcons")));
+	}
+	close_button->set_h_size_flags(Control::SIZE_SHRINK_END);
+	close_button->set_v_size_flags(Control::SIZE_SHRINK_BEGIN);
+	close_button->set_custom_minimum_size(Size2(0, 40 * EDSCALE));
+	close_button->connect(SceneStringName(pressed), callable_mp(this, &EditorAssetLibraryZoomMode::_exit_zoom));
+	close_bar->add_child(close_button);
 
 	set_process_input(true);
 }
@@ -388,6 +442,13 @@ void EditorAssetLibraryItemDescription::_notification(int p_what) {
 			int width = zoom_button->get_size().width;
 			previous_preview->set_custom_minimum_size(Size2(width, 100 * EDSCALE));
 			next_preview->set_custom_minimum_size(Size2(width, 100 * EDSCALE));
+		} break;
+
+		case NOTIFICATION_EXIT_TREE: {
+			if (zoom_mode) {
+				zoom_mode->queue_free();
+				zoom_mode = nullptr;
+			}
 		} break;
 	}
 }
@@ -498,13 +559,23 @@ void EditorAssetLibraryItemDescription::_next_preview_pressed() {
 
 void EditorAssetLibraryItemDescription::_zoom_toggled(bool p_pressed) {
 	if (p_pressed) {
+		if (zoom_mode) {
+			return;
+		}
 		root->remove_child(previews_vbox);
+		previews_vbox->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+		preview->set_custom_minimum_size(Size2(0, 0));
 		zoom_mode = memnew(EditorAssetLibraryZoomMode(previews_vbox));
 		get_tree()->get_root()->add_child(zoom_mode);
 		zoom_mode->connect(SceneStringName(visibility_changed), callable_mp(Object::cast_to<BaseButton>(zoom_button), &BaseButton::set_pressed).bind(false));
 
 		hide();
 	} else {
+		if (!zoom_mode) {
+			return;
+		}
+		previews_vbox->set_mouse_filter(Control::MOUSE_FILTER_PASS);
+		preview->set_custom_minimum_size(Size2(640, 345) * EDSCALE);
 		root->add_child(zoom_mode->remove_previews());
 		zoom_mode->queue_free();
 		zoom_mode = nullptr;

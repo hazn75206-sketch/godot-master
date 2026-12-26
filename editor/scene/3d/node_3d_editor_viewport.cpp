@@ -2063,6 +2063,17 @@ void Node3DEditorViewport::_sinput(const Ref<InputEvent> &p_event) {
 		return;
 	}
 
+	if (_handle_touch_navigation(p_event)) {
+		return;
+	}
+
+	if (!touch_positions.is_empty() && (touch_look_dragging || touch_positions.size() >= 2)) {
+		Ref<InputEventMouse> mouse_event = p_event;
+		if (mouse_event.is_valid()) {
+			return;
+		}
+	}
+
 	if (k.is_valid()) {
 		Ref<InputEventKey> k_no_shift = k->duplicate();
 		k_no_shift->set_shift_pressed(false);
@@ -3282,6 +3293,9 @@ void Node3DEditorViewport::_notification(int p_what) {
 
 			set_process(vp_visible);
 			set_physics_process(vp_visible);
+			if (!vp_visible) {
+				_reset_touch_navigation();
+			}
 
 			if (vp_visible) {
 				bool orthogonal_checked = view_display_menu->get_popup()->is_item_checked(view_display_menu->get_popup()->get_item_index(VIEW_ORTHOGONAL));
@@ -3955,6 +3969,9 @@ void Node3DEditorViewport::_notification(int p_what) {
 
 			if (EditorSettings::get_singleton()->check_changed_settings_in_group("editors/3d")) {
 				_update_navigation_controls_visibility();
+			}
+			if (EditorSettings::get_singleton()->check_changed_settings_in_group("interface/touchscreen")) {
+				_update_touch_navigation_visibility();
 			}
 		} break;
 	}
@@ -5014,8 +5031,45 @@ void Node3DEditorViewport::switch_preview_camera(Camera3D *p_new_camera) {
 	surface->queue_redraw();
 }
 
+void Node3DEditorViewport::set_overlays_hidden(bool p_hidden) {
+	if (p_hidden == overlays_hidden) {
+		return;
+	}
+	overlays_hidden = p_hidden;
+	if (!camera) {
+		return;
+	}
+	RenderingServer *rs = RenderingServer::get_singleton();
+	if (p_hidden) {
+		saved_cull_mask = camera->get_cull_mask();
+		uint32_t layers = saved_cull_mask;
+		layers &= ~(1 << GIZMO_EDIT_LAYER);
+		layers &= ~(1 << GIZMO_GRID_LAYER);
+		camera->set_cull_mask(layers);
+		if (rs) {
+			for (int i = 0; i < 3; i++) {
+				rs->instance_set_visible(move_gizmo_instance[i], false);
+				rs->instance_set_visible(move_plane_gizmo_instance[i], false);
+				rs->instance_set_visible(rotate_gizmo_instance[i], false);
+				rs->instance_set_visible(scale_gizmo_instance[i], false);
+				rs->instance_set_visible(scale_plane_gizmo_instance[i], false);
+				rs->instance_set_visible(axis_gizmo_instance[i], false);
+			}
+			rs->instance_set_visible(rotate_gizmo_instance[3], false);
+		}
+	} else {
+		camera->set_cull_mask(saved_cull_mask);
+		if (spatial_editor) {
+			spatial_editor->update_transform_gizmo();
+		}
+	}
+}
+
 void Node3DEditorViewport::update_transform_gizmo_view() {
 	if (!camera->is_inside_tree()) {
+		return;
+	}
+	if (overlays_hidden) {
 		return;
 	}
 
@@ -6997,6 +7051,168 @@ void Node3DEditorViewport::_load_viewport_inputs() {
 	register_shortcut_action("spatial_editor/freelook_slow_modifier", TTRC("Freelook Slow Modifier"), Key::ALT);
 }
 
+void Node3DEditorViewport::_reset_touch_navigation() {
+	touch_positions.clear();
+	touch_look_index = -1;
+	touch_look_start = Vector2();
+	touch_look_last = Vector2();
+	touch_multi_last_mid = Vector2();
+	touch_multi_last_distance = 0.0f;
+	touch_look_dragging = false;
+	touch_look_blocked = false;
+}
+
+void Node3DEditorViewport::_update_touch_navigation_visibility() {
+	if (!bool(EDITOR_GET("interface/touchscreen/enable_3d_touch_navigation"))) {
+		_reset_touch_navigation();
+	}
+}
+
+bool Node3DEditorViewport::_handle_touch_navigation(const Ref<InputEvent> &p_event) {
+	if (!bool(EDITOR_GET("interface/touchscreen/enable_3d_touch_navigation"))) {
+		return false;
+	}
+
+	if (spatial_editor->get_tool_mode() != Node3DEditor::TOOL_MODE_PAN) {
+		if (!touch_positions.is_empty()) {
+			_reset_touch_navigation();
+		}
+		return false;
+	}
+
+	Ref<InputEventScreenTouch> touch = p_event;
+	if (touch.is_valid()) {
+		const int touch_index = touch->get_index();
+		const Vector2 touch_pos = touch->get_position();
+		if (touch->is_pressed()) {
+			if (touch_positions.is_empty()) {
+				touch_look_index = touch_index;
+				touch_look_start = touch_pos;
+				touch_look_last = touch_pos;
+				touch_look_dragging = false;
+				touch_look_blocked = false;
+				if (spatial_editor->is_gizmo_visible() && get_selected_count() > 0) {
+					touch_look_blocked = _transform_gizmo_select(touch_pos, true);
+					if (touch_look_blocked) {
+						spatial_editor->select_gizmo_highlight_axis(-1);
+					}
+				}
+			}
+			touch_positions[touch_index] = touch_pos;
+
+			if (touch_positions.size() >= 2) {
+				Vector2 first;
+				Vector2 second;
+				int found = 0;
+				for (const KeyValue<int, Vector2> &E : touch_positions) {
+					if (found == 0) {
+						first = E.value;
+					} else if (found == 1) {
+						second = E.value;
+						break;
+					}
+					found++;
+				}
+				if (found >= 2) {
+					touch_multi_last_mid = (first + second) * 0.5f;
+					touch_multi_last_distance = first.distance_to(second);
+				}
+				touch_look_index = -1;
+				touch_look_dragging = false;
+			}
+			accept_event();
+			return true;
+		}
+
+		touch_positions.erase(touch_index);
+		if (touch_positions.is_empty()) {
+			_reset_touch_navigation();
+		} else {
+			for (const KeyValue<int, Vector2> &E : touch_positions) {
+				touch_look_index = E.key;
+				touch_look_start = E.value;
+				touch_look_last = E.value;
+				touch_look_dragging = false;
+				touch_look_blocked = false;
+				break;
+			}
+			touch_multi_last_distance = 0.0f;
+		}
+		accept_event();
+		return true;
+	}
+
+	Ref<InputEventScreenDrag> drag = p_event;
+	if (drag.is_valid()) {
+		const int drag_index = drag->get_index();
+		if (!touch_positions.has(drag_index)) {
+			return false;
+		}
+		touch_positions[drag_index] = drag->get_position();
+
+		if (touch_positions.size() == 1 && drag_index == touch_look_index) {
+			if (touch_look_blocked) {
+				accept_event();
+				return true;
+			}
+			if (!touch_look_dragging) {
+				if (drag->get_position().distance_to(touch_look_start) < 7.0f) {
+					accept_event();
+					return true;
+				}
+				touch_look_dragging = true;
+				touch_look_last = drag->get_position();
+				accept_event();
+				return true;
+			}
+			const Vector2 relative = drag->get_position() - touch_look_last;
+			touch_look_last = drag->get_position();
+			if (!relative.is_zero_approx()) {
+				view_3d_controller->cursor_orbit(nullptr, relative);
+				surface->queue_redraw();
+			}
+			accept_event();
+			return true;
+		}
+
+		if (touch_positions.size() >= 2) {
+			Vector2 first;
+			Vector2 second;
+			int found = 0;
+			for (const KeyValue<int, Vector2> &E : touch_positions) {
+				if (found == 0) {
+					first = E.value;
+				} else if (found == 1) {
+					second = E.value;
+					break;
+				}
+				found++;
+			}
+			if (found >= 2) {
+				const Vector2 mid = (first + second) * 0.5f;
+				const float distance = first.distance_to(second);
+				if (touch_multi_last_distance > 0.0f) {
+					const Vector2 pan = mid - touch_multi_last_mid;
+					if (!pan.is_zero_approx()) {
+						view_3d_controller->cursor_pan(nullptr, pan);
+					}
+					const float zoom_ratio = CLAMP(distance / touch_multi_last_distance, 0.5f, 2.0f);
+					if (!Math::is_equal_approx(zoom_ratio, 1.0f)) {
+						view_3d_controller->scale_cursor_distance(1.0f / zoom_ratio);
+					}
+					surface->queue_redraw();
+				}
+				touch_multi_last_mid = mid;
+				touch_multi_last_distance = distance;
+			}
+			accept_event();
+			return true;
+		}
+	}
+
+	return false;
+}
+
 Node3DEditorViewport::Node3DEditorViewport(Node3DEditor *p_spatial_editor, int p_index) {
 	cpu_time_history_index = 0;
 	gpu_time_history_index = 0;
@@ -7459,6 +7675,8 @@ Node3DEditorViewport::Node3DEditorViewport(Node3DEditor *p_spatial_editor, int p
 	view_3d_controller->connect("cursor_interpolated", callable_mp(this, &Node3DEditorViewport::_cursor_interpolated));
 	view_3d_controller->connect("cursor_distance_scaled", callable_mp(this, &Node3DEditorViewport::_cursor_distance_scaled));
 	_update_view_3d_controller(true);
+
+	_update_touch_navigation_visibility();
 
 	_update_name();
 

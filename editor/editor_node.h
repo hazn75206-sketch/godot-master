@@ -115,6 +115,9 @@ class TouchActionsPanel;
 
 struct EditorProgress {
 	String task;
+	int amount = 0;
+	int last_step = -2;
+	bool safe_import = false;
 	bool force_background = false;
 	bool step(const String &p_state, int p_step = -1, bool p_force_refresh = true);
 
@@ -811,7 +814,14 @@ public:
 	static void remove_extension_editor_plugin(const StringName &p_class_name);
 
 	static void add_plugin_init_callback(EditorPluginInitializeCallback p_callback);
-	static void add_init_callback(EditorNodeInitCallback p_callback) { _init_callbacks.push_back(p_callback); }
+	static void add_init_callback(EditorNodeInitCallback p_callback) {
+		// Skip duplikat: di Android satu proses bisa menjalankan beberapa
+		// instance engine (Project Manager lalu editor), dan initialize_modules
+		// level EDITOR jalan lagi sehingga callback yang sama terdaftar ulang.
+		if (!_init_callbacks.has(p_callback)) {
+			_init_callbacks.push_back(p_callback);
+		}
+	}
 	static void add_build_callback(EditorBuildCallback p_callback);
 
 	static bool immediate_confirmation_dialog(const String &p_text, const String &p_ok_text = TTRC("OK"), const String &p_cancel_text = TTRC("Cancel"), uint32_t p_wrap_width = 0);
@@ -1052,6 +1062,16 @@ public:
 	void try_autosave();
 	void restart_editor(bool p_goto_project_manager = false);
 	void unload_editor_addons();
+
+	// Rescan the project filesystem and reload any scenes / project settings
+	// that changed on disk, without restarting the editor. Used by the MCP
+	// `refresh` tool and by the "always reload" external-changes setting.
+	void refresh_external_changes();
+
+	// Periodic poll used by the MCP server: scan disk changes and act on them
+	// (auto-reload if mcp/auto_reload_external is on, else show the dialog).
+	// The dialog is never re-shown while it is already visible.
+	void poll_external_changes();
 
 	void open_setting_override(const String &p_property);
 	void notify_settings_overrides_changed();

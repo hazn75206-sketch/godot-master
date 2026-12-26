@@ -1508,6 +1508,32 @@ void FileSystemDock::_preview_invalidated(const String &p_path) {
 			}
 		}
 	}
+
+	// Mode pohon (default) juga perlu di-queue ulang: kalau preview pernah
+	// gagal (mis. gambar baru belum selesai di-import saat item dibuat),
+	// thumbnail tidak pernah diretry tanpa ini.
+	if (tree_update_id != 0) {
+		TreeItem *root = tree->get_root();
+		TreeItem *found = nullptr;
+		if (root) {
+			LocalVector<TreeItem *> pending;
+			pending.push_back(root);
+			while (!pending.is_empty()) {
+				TreeItem *item = pending[pending.size() - 1];
+				pending.remove_at(pending.size() - 1);
+				if (item->get_metadata(0) == p_path) {
+					found = item;
+					break;
+				}
+				for (TreeItem *child = item->get_first_child(); child; child = child->get_next()) {
+					pending.push_back(child);
+				}
+			}
+		}
+		if (found) {
+			EditorResourcePreview::get_singleton()->queue_resource_preview(p_path, callable_mp(this, &FileSystemDock::_tree_thumbnail_done).bind(tree_update_id, found->get_instance_id()));
+		}
+	}
 }
 
 void FileSystemDock::_fs_changed() {
@@ -3438,7 +3464,9 @@ void FileSystemDock::drop_data_fw(const Point2 &p_point, const Variant &p_data, 
 				confirm_move_to_dir = to_dir;
 
 				bool ask_before_moving_files = EDITOR_GET("docks/filesystem/ask_before_moving_files") && !Input::get_singleton()->is_key_pressed(Key::SHIFT);
-				confirm_to_copy = Input::get_singleton()->is_key_pressed(Key::CMD_OR_CTRL);
+				// fm_copy flag dari McpFileManager: paksa COPY (aman di HP tanpa Ctrl).
+				bool fm_copy = drag_data.has("fm_copy") && drag_data["fm_copy"];
+				confirm_to_copy = fm_copy || Input::get_singleton()->is_key_pressed(Key::CMD_OR_CTRL);
 
 				if (!ask_before_moving_files) {
 					_move_operation_confirm(to_dir, confirm_to_copy);

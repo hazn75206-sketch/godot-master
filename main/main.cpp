@@ -61,9 +61,11 @@
 #include "core/version.h"
 #include "drivers/register_driver_types.h"
 #include "main/app_icon.gen.h"
+#include "main/boot_splash_player.h"
 #include "main/main_timer_sync.h"
 #include "main/performance.h"
 #include "main/splash.gen.h"
+#include "scene/main/canvas_layer.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/property_list_helper.h"
@@ -217,11 +219,14 @@ static bool show_help = false;
 static uint64_t quit_after = 0;
 #ifdef TOOLS_ENABLED
 static ProcessID editor_pid = 0;
+static Color boot_splash_bg_override = Color(0, 0, 0, 0);
+static bool boot_splash_bg_override_set = false;
 static bool found_project = false;
 static bool recovery_mode = false;
 static bool auto_build_solutions = false;
 static String debug_server_uri;
 static bool wait_for_import = false;
+static bool safe_import = false;
 static bool restore_editor_window_layout = true;
 #ifndef DISABLE_DEPRECATED
 static int converter_max_kb_file = 4 * 1024; // 4MB
@@ -1652,6 +1657,16 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 			cmdline_tool = true;
 			wait_for_import = true;
 			quit_after = 1;
+#ifdef TOOLS_ENABLED
+		} else if (arg == "--safe-import") {
+			editor = true;
+			cmdline_tool = true;
+			safe_import = true;
+			wait_for_import = true;
+			quit_after = 1;
+			// Keep it in the OS command line so editor code can detect safe import mode.
+			main_args.push_back(arg);
+#endif
 		} else if (arg == "--export-release" || arg == "--export-debug" ||
 				arg == "--export-pack" || arg == "--export-patch") { // Export project
 			// Actually handling is done in start().
@@ -1922,6 +1937,15 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				N = N->next();
 			} else {
 				OS::get_singleton()->print("Missing editor PID argument, aborting.\n");
+				goto error;
+			}
+		} else if (arg == "--boot-splash-bg-color") { // not exposed to user
+			if (N) {
+				boot_splash_bg_override = Color::from_string(N->get(), Color(0, 0, 0, 0));
+				boot_splash_bg_override_set = true;
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Missing boot splash background color argument, aborting.\n");
 				goto error;
 			}
 #endif // TOOLS_ENABLED
@@ -2379,6 +2403,14 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	}
 
 	Logger::set_flush_stdout_on_print(GLOBAL_GET("application/run/flush_stdout_on_print"));
+
+#ifdef TOOLS_ENABLED
+	if (safe_import) {
+		// The safe import UI tails the log file, so every progress line must reach disk immediately.
+		CoreGlobals::print_line_enabled = true;
+		Logger::set_flush_stdout_on_print(true);
+	}
+#endif
 
 	// Rendering drivers configuration.
 
@@ -3378,6 +3410,11 @@ Error Main::setup2(bool p_show_boot_logo) {
 		}
 
 		Color boot_bg_color = GLOBAL_DEF_BASIC("application/boot_splash/bg_color", boot_splash_bg_color);
+#ifdef TOOLS_ENABLED
+		if (boot_splash_bg_override_set) {
+			boot_bg_color = boot_splash_bg_override;
+		}
+#endif
 		DisplayServer::set_early_window_clear_color_override(true, boot_bg_color);
 
 		DisplayServerEnums::Context context;
@@ -3983,8 +4020,15 @@ void Main::setup_boot_logo() {
 
 	if (show_logo) { //boot logo!
 		const bool boot_logo_image = GLOBAL_DEF_BASIC("application/boot_splash/show_image", true);
+		const int boot_animation = GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "application/boot_splash/animation", PROPERTY_HINT_ENUM, "None,Demo Fade & Rise"), 0);
+		GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "application/boot_splash/animation_duration", PROPERTY_HINT_RANGE, "0.5,10.0,0.1,suffix:s"), 4.0f);
+		GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "application/boot_splash/animation_hold", PROPERTY_HINT_RANGE, "0.0,10.0,0.1,suffix:s"), 2.3f);
+		// Hide the static splash image while the animated overlay is active, so the fade-in
+		// starts from the background color and the transition is seamless.
+		const bool animated_splash = !editor && !project_manager && boot_animation == BootSplashPlayer::PRESET_DEMO;
+		const bool static_show_image = boot_logo_image && !animated_splash;
 
-		const RSE::SplashStretchMode boot_stretch_mode = GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "application/boot_splash/stretch_mode", PROPERTY_HINT_ENUM, "Disabled,Keep,Keep Width,Keep Height,Cover,Ignore"), 1);
+		RSE::SplashStretchMode boot_stretch_mode = GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "application/boot_splash/stretch_mode", PROPERTY_HINT_ENUM, "Disabled,Keep,Keep Width,Keep Height,Cover,Ignore"), 1);
 		const bool boot_logo_filter = GLOBAL_DEF_BASIC("application/boot_splash/use_filter", true);
 		String boot_logo_path = GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "application/boot_splash/image", PROPERTY_HINT_FILE, "*.png"), String());
 
@@ -4002,7 +4046,7 @@ void Main::setup_boot_logo() {
 
 		Ref<Image> boot_logo;
 
-		if (boot_logo_image) {
+		if (static_show_image) {
 			if (!boot_logo_path.is_empty()) {
 				boot_logo.instantiate();
 				Error load_err = ImageLoader::load_image(boot_logo_path, boot_logo);
@@ -4022,6 +4066,11 @@ void Main::setup_boot_logo() {
 
 #if defined(TOOLS_ENABLED) && !defined(NO_EDITOR_SPLASH)
 		boot_bg_color = GLOBAL_DEF_BASIC("application/boot_splash/bg_color", (editor || project_manager) ? boot_splash_editor_bg_color : boot_splash_bg_color);
+#endif
+#ifdef TOOLS_ENABLED
+		if (boot_splash_bg_override_set) {
+			boot_bg_color = boot_splash_bg_override;
+		}
 #endif
 		if (boot_logo.is_valid()) {
 			RenderingServer::get_singleton()->set_boot_image_with_stretch(boot_logo, boot_bg_color, boot_stretch_mode, boot_logo_filter);
@@ -4229,6 +4278,12 @@ int Main::start() {
 
 	uint64_t minimum_time_msec = GLOBAL_DEF(PropertyInfo(Variant::INT, "application/boot_splash/minimum_display_time", PROPERTY_HINT_RANGE, "0,100,1,or_greater,suffix:ms"), 0);
 	if (Engine::get_singleton()->is_editor_hint()) {
+		minimum_time_msec = 0;
+	}
+	const int boot_animation_setting = GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "application/boot_splash/animation", PROPERTY_HINT_ENUM, "None,Demo Fade & Rise"), 0);
+	const bool animated_splash = !editor && !project_manager && boot_animation_setting == BootSplashPlayer::PRESET_DEMO;
+	if (animated_splash) {
+		// The animated overlay handles the splash timing once the main loop starts.
 		minimum_time_msec = 0;
 	}
 
@@ -4720,14 +4775,7 @@ int Main::start() {
 			sml->set_quit_on_go_back(GLOBAL_GET("application/config/quit_on_go_back"));
 			String appname = GLOBAL_GET("application/config/name");
 			appname = TranslationServer::get_singleton()->translate(appname);
-#ifdef DEBUG_ENABLED
-			// Append a suffix to the window title to denote that the project is running
-			// from a debug build (including the editor). Since this results in lower performance,
-			// this should be clearly presented to the user.
-			DisplayServer::get_singleton()->window_set_title(vformat("%s (DEBUG)", appname));
-#else
 			DisplayServer::get_singleton()->window_set_title(appname);
-#endif
 
 			bool snap_controls = GLOBAL_GET("gui/common/snap_controls_to_pixels");
 			sml->get_root()->set_snap_controls_to_pixels(snap_controls);
@@ -4814,14 +4862,67 @@ int Main::start() {
 			Crypto::load_default_certificates(GLOBAL_GET("network/tls/certificate_bundle_override"));
 
 			if (!game_path.is_empty()) {
-				Node *scene = nullptr;
-				Ref<PackedScene> scenedata = ResourceLoader::load(local_game_path);
-				if (scenedata.is_valid()) {
-					scene = scenedata->instantiate();
+				const bool deferred_splash = animated_splash && DisplayServer::get_singleton()->get_name() != "headless";
+				bool splash_started = false;
+
+				if (deferred_splash) {
+					// Start the animated splash immediately and load the main scene in the
+					// background, so the animation does not wait for the scene to be ready.
+					const bool splash_show_image = GLOBAL_DEF_BASIC("application/boot_splash/show_image", true);
+					const float animation_duration = GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "application/boot_splash/animation_duration", PROPERTY_HINT_RANGE, "0.5,10.0,0.1,suffix:s"), 4.0f);
+					const float animation_hold = GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "application/boot_splash/animation_hold", PROPERTY_HINT_RANGE, "0.0,10.0,0.1,suffix:s"), 2.3f);
+					Color splash_bg = GLOBAL_DEF_BASIC("application/boot_splash/bg_color", Color(0.14f, 0.14f, 0.14f));
+#ifdef TOOLS_ENABLED
+					if (boot_splash_bg_override_set) {
+						splash_bg = boot_splash_bg_override;
+					}
+#endif
+
+					Ref<Image> splash_image;
+					String splash_path = GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "application/boot_splash/image", PROPERTY_HINT_FILE, "*.png"), String());
+					if (splash_path.begins_with("uid://")) {
+						const ResourceUID::ID logo_id = ResourceUID::get_singleton()->text_to_id(splash_path);
+						if (ResourceUID::get_singleton()->has_id(logo_id)) {
+							splash_path = ResourceUID::get_singleton()->get_id_path(logo_id).strip_edges();
+						} else {
+							splash_path = String();
+						}
+					}
+					if (!splash_path.is_empty()) {
+						splash_image.instantiate();
+						if (ImageLoader::load_image(splash_path, splash_image) != OK) {
+							splash_image.unref();
+						}
+					}
+
+					bool has_splash_image = splash_image.is_valid() && !splash_image->is_empty();
+					if (!has_splash_image && splash_show_image) {
+						splash_image = memnew(Image(boot_splash_png, sizeof(boot_splash_png)));
+						has_splash_image = true;
+					}
+
+					if (has_splash_image) {
+						CanvasLayer *splash_layer = memnew(CanvasLayer);
+						splash_layer->set_layer(1024);
+						BootSplashPlayer *splash_player = memnew(BootSplashPlayer);
+						splash_player->set_scene_path(local_game_path);
+						splash_layer->add_child(splash_player);
+						sml->get_root()->add_child(splash_layer);
+						splash_player->setup(splash_image, splash_bg, BootSplashPlayer::PRESET_DEMO, animation_duration, animation_hold);
+						splash_started = true;
+					}
 				}
 
-				ERR_FAIL_NULL_V_MSG(scene, EXIT_FAILURE, "Failed loading scene: " + local_game_path + ".");
-				sml->add_current_scene(scene);
+				if (!splash_started) {
+					Node *scene = nullptr;
+					Ref<PackedScene> scenedata = ResourceLoader::load(local_game_path);
+					if (scenedata.is_valid()) {
+						scene = scenedata->instantiate();
+					}
+
+					ERR_FAIL_NULL_V_MSG(scene, EXIT_FAILURE, "Failed loading scene: " + local_game_path + ".");
+					sml->add_current_scene(scene);
+				}
 
 #ifdef MACOS_ENABLED
 #ifndef TOOLS_ENABLED

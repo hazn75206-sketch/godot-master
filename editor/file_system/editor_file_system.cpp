@@ -855,6 +855,7 @@ bool EditorFileSystem::_update_scan_actions() {
 	}
 	updating_scan_actions = true;
 
+	const bool safe_import = OS::get_singleton()->get_cmdline_args().find(String("--safe-import")) != nullptr;
 	sources_changed.clear();
 
 	// We need to update the script global class names before the reimports to be sure that
@@ -1052,7 +1053,13 @@ bool EditorFileSystem::_update_scan_actions() {
 		reimport_files(reimports);
 	} else {
 		//reimport files will update the uid cache file so if nothing was reimported, update it manually
+		if (safe_import) {
+			print_line("SAFE_IMPORT_BEGIN 0");
+		}
 		ResourceUID::get_singleton()->update_cache();
+		if (safe_import) {
+			print_line("SAFE_IMPORT_DONE");
+		}
 	}
 
 	if (!reloads.is_empty()) {
@@ -3122,6 +3129,9 @@ Error EditorFileSystem::_reimport_file(const String &p_file, const HashMap<Strin
 
 	print_verbose(vformat("EditorFileSystem: \"%s\" import took %d ms.", p_file, OS::get_singleton()->get_ticks_msec() - start_time));
 
+	if (err != OK && OS::get_singleton()->get_cmdline_args().find(String("--safe-import")) != nullptr) {
+		print_line(vformat("SAFE_IMPORT_FILE_FAILED %s", p_file));
+	}
 	ERR_FAIL_COND_V_MSG(err != OK, ERR_FILE_UNRECOGNIZED, "Error importing '" + p_file + "'.");
 	return OK;
 }
@@ -3157,6 +3167,29 @@ void EditorFileSystem::reimport_file_with_custom_parameters(const String &p_file
 }
 
 Error EditorFileSystem::_copy_file(const String &p_from, const String &p_to) {
+	if (!p_from.begins_with("res://")) {
+		// Sumber luar project (mis. storage HP di Android): DirAccess mode
+		// resources tidak bisa membacanya, salin via akses filesystem absolut.
+		RETURN_IF_ERROR(DirAccess::copy_absolute(p_from, p_to));
+		update_file(p_to);
+		EditorFileSystemDirectory *parent = get_filesystem_path(p_to.get_base_dir());
+		if (parent) {
+			ScanProgress sp;
+			_scan_fs_changes(parent, sp, false);
+		}
+		_queue_refresh_filesystem();
+		// File dari luar project belum punya .import. Importir dijadwalkan
+		// setelah drop selesai (deferred, dibatch) supaya preview drag tidak
+		// menunggu proses import; resource tetap langsung valid setelahnya.
+		if (_can_import_file(p_to) && !FileAccess::exists(p_to + ".import")) {
+			deferred_reimport_files.push_back(p_to);
+			if (!deferred_reimport_queued) {
+				deferred_reimport_queued = true;
+				callable_mp(this, &EditorFileSystem::_flush_deferred_reimports).call_deferred();
+			}
+		}
+		return OK;
+	}
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_RESOURCES);
 	if (FileAccess::exists(p_from + ".import")) {
 		RETURN_IF_ERROR(da->copy(p_from, p_to));
@@ -3222,6 +3255,16 @@ Error EditorFileSystem::_copy_file(const String &p_from, const String &p_to) {
 	return OK;
 }
 
+void EditorFileSystem::_flush_deferred_reimports() {
+	deferred_reimport_queued = false;
+	if (deferred_reimport_files.is_empty()) {
+		return;
+	}
+	Vector<String> files = deferred_reimport_files;
+	deferred_reimport_files.clear();
+	reimport_files(files);
+}
+
 bool EditorFileSystem::_copy_directory(const String &p_from, const String &p_to, HashMap<String, String> *p_files) {
 	Ref<DirAccess> old_dir = DirAccess::open(p_from);
 	ERR_FAIL_COND_V(old_dir.is_null(), false);
@@ -3280,6 +3323,11 @@ void EditorFileSystem::_reimport_thread(uint32_t p_index, ImportThreadData *p_im
 void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 	ERR_FAIL_COND_MSG(importing, "Attempted to call reimport_files() recursively, this is not allowed.");
 	importing = true;
+
+	const bool safe_import = OS::get_singleton()->get_cmdline_args().find(String("--safe-import")) != nullptr;
+	if (safe_import) {
+		print_line(vformat("SAFE_IMPORT_BEGIN %d", p_files.size()));
+	}
 
 	Vector<String> reloads;
 
@@ -3460,6 +3508,10 @@ void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 	}
 	emit_signal(SNAME("resources_reimported"), reloads);
 	memdelete(ep);
+
+	if (safe_import) {
+		print_line("SAFE_IMPORT_DONE");
+	}
 }
 
 Error EditorFileSystem::reimport_append(const String &p_file, const HashMap<StringName, Variant> &p_custom_options, const String &p_custom_importer, Variant p_generator_parameters) {

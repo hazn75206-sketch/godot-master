@@ -29,6 +29,9 @@
 /**************************************************************************/
 
 #include "inspector_dock.h"
+#ifdef TOOLS_ENABLED
+#include "modules/file_manager/fm_dock.h"
+#endif
 
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
@@ -479,6 +482,12 @@ void InspectorDock::_notification(int p_what) {
 				forward_button->set_button_icon(get_editor_theme_icon(SNAME("Forward")));
 			}
 
+#ifdef TOOLS_ENABLED
+			if (file_manager_button) {
+				file_manager_button->set_button_icon(get_editor_theme_icon(SNAME("Folder")));
+			}
+#endif
+
 			const int icon_width = get_theme_constant(SNAME("class_icon_size"), EditorStringName(Editor));
 			backward_popup->add_theme_constant_override("icon_max_width", icon_width);
 
@@ -784,6 +793,16 @@ InspectorDock::InspectorDock(EditorData &p_editor_data) {
 	forward_button->set_disabled(true);
 	button_hb->add_child(forward_button);
 	forward_button->connect(SceneStringName(pressed), callable_mp(this, &InspectorDock::_edit_forward));
+
+#ifdef TOOLS_ENABLED
+	file_manager_button = memnew(Button);
+	file_manager_button->set_theme_type_variation(SceneStringName(FlatButton));
+	file_manager_button->set_tooltip_text(TTRC("Open File Manager."));
+	// Ikon dipasang di NOTIFICATION_THEME_CHANGED (ikon tema belum tersedia
+	// saat constructor). Warna ikon mengikuti tema editor (FlatButton).
+	file_manager_button->connect(SceneStringName(pressed), callable_mp_static(&McpFileManagerPlugin::open_file_manager));
+	button_hb->add_child(file_manager_button);
+#endif
 
 	object_selector = memnew(EditorObjectSelector(EditorNode::get_singleton()->get_editor_selection_history()));
 	object_selector->set_h_size_flags(Control::SIZE_EXPAND_FILL);

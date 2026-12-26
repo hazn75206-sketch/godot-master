@@ -1,0 +1,7 @@
+#!/usr/bin/env python
+
+Import("env")
+
+# Only compile godot_mcp for editor builds (not template builds)
+if env["target"] != "template_release" and env["target"] != "template_debug":
+    env.add_source_files(env.modules_sources, "*.cpp")

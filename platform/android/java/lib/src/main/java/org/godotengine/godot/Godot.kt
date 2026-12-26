@@ -60,7 +60,9 @@ import org.godotengine.godot.io.FilePicker
 import org.godotengine.godot.io.StorageScope
 import org.godotengine.godot.io.directory.DirectoryAccessHandler
 import org.godotengine.godot.io.file.FileAccessHandler
+import org.godotengine.godot.mcp.McpServerService
 import org.godotengine.godot.nativeapi.GodotNativeBridge
+import org.godotengine.godot.notch.NotchHider
 import org.godotengine.godot.plugin.AndroidRuntimePlugin
 import org.godotengine.godot.plugin.GodotPlugin
 import org.godotengine.godot.plugin.GodotPluginRegistry
@@ -208,6 +210,10 @@ class Godot private constructor(val context: Context) {
 	internal var xrMode = XRMode.REGULAR
 	private val useImmersive = AtomicBoolean(false)
 	private val isEdgeToEdge = AtomicBoolean(false)
+	// Di-set modul notch (editor): konten boleh masuk area poni.
+	private val ignoreDisplayCutout = AtomicBoolean(false)
+	// Di-set lewat arg --hide_display_cutout (play window mengikuti setting editor).
+	private var hideDisplayCutout = false
 	private var useDebugOpengl = false
 	internal var darkMode = false
 	private var backgroundColor: Int = Color.BLACK
@@ -289,6 +295,8 @@ class Godot private constructor(val context: Context) {
 					useDebugOpengl = true
 				} else if (commandLine[i] == "--edge_to_edge") {
 					isEdgeToEdge.set(true)
+				} else if (commandLine[i] == "--hide_display_cutout") {
+					hideDisplayCutout = true
 				} else if (commandLine[i] == "--fullscreen") {
 					useImmersive.set(true)
 					newArgs.add(commandLine[i])
@@ -397,7 +405,7 @@ class Godot private constructor(val context: Context) {
 			ViewCompat.setOnApplyWindowInsetsListener(rootView) { v: View, insets: WindowInsetsCompat ->
 				v.post {
 					if (useImmersive.get()) {
-						if (isEditorBuild()) {
+						if (isEditorBuild() && !ignoreDisplayCutout.get()) {
 							val windowInsets = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
 							v.setPadding(windowInsets.left, windowInsets.top, windowInsets.right, windowInsets.bottom)
 						} else {
@@ -416,11 +424,26 @@ class Godot private constructor(val context: Context) {
 	}
 
 	private fun getInsetType(): Int {
+		val cutout = if (ignoreDisplayCutout.get()) {
+			0
+		} else {
+			WindowInsetsCompat.Type.displayCutout()
+		}
 		return if (!useImmersive.get() || isEditorBuild()) {
-			WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+			WindowInsetsCompat.Type.systemBars() or cutout
 		} else {
 			WindowInsetsCompat.Type.systemBars()
 		}
+	}
+
+	/**
+	 * Izinkan konten masuk area poni (dipakai toggle hide-notch editor).
+	 * Must be called from the UI thread.
+	 */
+	fun setIgnoreDisplayCutout(ignore: Boolean) {
+		ignoreDisplayCutout.set(ignore)
+		// Terapkan ulang padding dengan listener aktif.
+		enableEdgeToEdge(isEdgeToEdge.get(), true)
 	}
 
 	private fun resetVirtualKeyboardHeight(insets: WindowInsetsCompat) {
@@ -477,6 +500,8 @@ class Godot private constructor(val context: Context) {
 	fun isInImmersiveMode() = useImmersive.get()
 
 	fun isInEdgeToEdgeMode() = isEdgeToEdge.get()
+
+	fun isHideDisplayCutoutEnabled() = hideDisplayCutout
 
 	fun setSystemBarsAppearance() {
 		val window = getActivity()?.window ?: return
@@ -747,9 +772,10 @@ class Godot private constructor(val context: Context) {
 		for (plugin in pluginRegistry.allPlugins) {
 			plugin.onMainPause()
 		}
-
 		godotInputHandler.onActivityPaused()
-		renderView?.onActivityPaused()
+		if (!keepEngineAliveForMcp()) {
+			renderView?.onActivityPaused()
+		}
 		mSensorManager?.unregisterListener(godotInputHandler)
 	}
 
@@ -762,7 +788,20 @@ class Godot private constructor(val context: Context) {
 		for (plugin in pluginRegistry.allPlugins) {
 			plugin.onMainStop()
 		}
-		renderView?.onActivityStopped()
+		if (!keepEngineAliveForMcp()) {
+			renderView?.onActivityStopped()
+		}
+	}
+
+	private fun keepEngineAliveForMcp(): Boolean {
+		if (isProjectManagerHint()) {
+			return false
+		}
+		return try {
+			McpServerService.keepAliveMcp()
+		} catch (_: UnsatisfiedLinkError) {
+			false
+		}
 	}
 
 	fun onDestroy(primaryHost: GodotHost) {
@@ -877,6 +916,10 @@ class Godot private constructor(val context: Context) {
 					Log.w(TAG, e)
 				}
 			}
+		}
+
+		if (hideDisplayCutout) {
+			getActivity()?.let { NotchHider.setHidden(it, true) }
 		}
 
 		for (plugin in pluginRegistry.allPlugins) {
@@ -1069,6 +1112,26 @@ class Godot private constructor(val context: Context) {
 	fun setClipboard(text: String?) {
 		runOnHostThread {
 			mClipboard?.setPrimaryClip(ClipData.newPlainText("myLabel", text))
+		}
+	}
+
+	/**
+	 * Starts the Android editor's import-only activity for the given project.
+	 *
+	 * The activity runs in its own process and is responsible for launching a headless engine
+	 * instance with the `--safe-import` flag.
+	 */
+	fun startSafeImport(projectPath: String) {
+		val activity = getActivity() ?: return
+		val intent = Intent().apply {
+			setClassName(activity.packageName, "org.godotengine.editor.GodotImportActivity")
+			putExtra("project_path", projectPath)
+			addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+		}
+		try {
+			activity.startActivity(intent)
+		} catch (e: Exception) {
+			Log.e(TAG, "Unable to start safe import activity", e)
 		}
 	}
 

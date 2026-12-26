@@ -107,8 +107,14 @@ class EditorAssetLibraryZoomMode : public CanvasLayer {
 	GDCLASS(EditorAssetLibraryZoomMode, CanvasLayer);
 
 	Control *previews = nullptr;
+	Button *close_button = nullptr;
+
+	void _exit_zoom();
 
 	virtual void input(const Ref<InputEvent> &p_event) override;
+
+protected:
+	void _notification(int p_what);
 
 public:
 	Control *remove_previews();

@@ -826,6 +826,7 @@ void Node3DEditor::_menu_item_pressed(int p_option) {
 
 			for (uint32_t i = 0; i < VIEWPORTS_COUNT; i++) {
 				viewports[i]->update_transform_gizmo_highlight();
+				viewports[i]->_reset_touch_navigation();
 			}
 		} break;
 		case MENU_TRANSFORM_CONFIGURE_SNAP: {
@@ -1077,6 +1078,19 @@ void Node3DEditor::_menu_item_pressed(int p_option) {
 			tool_button[TOOL_RULER]->set_pressed(true);
 			tool_mode = ToolMode::TOOL_RULER;
 			update_transform_gizmo();
+			for (uint32_t i = 0; i < VIEWPORTS_COUNT; i++) {
+				viewports[i]->_reset_touch_navigation();
+			}
+		} break;
+		case MENU_TOOL_PAN: {
+			for (int i = 0; i < TOOL_MAX; i++) {
+				tool_button[i]->set_pressed(i == TOOL_MODE_PAN);
+			}
+			tool_mode = ToolMode::TOOL_MODE_PAN;
+			update_transform_gizmo();
+			for (uint32_t i = 0; i < VIEWPORTS_COUNT; i++) {
+				viewports[i]->_reset_touch_navigation();
+			}
 		} break;
 	}
 }
@@ -2559,6 +2573,7 @@ void Node3DEditor::_notification(int p_what) {
 			tool_button[TOOL_MODE_SELECT]->set_tooltip_text(show_list_tooltip);
 			tool_button[TOOL_MODE_LIST_SELECT]->set_tooltip_text(TTR("Show list of selectable nodes at position clicked.") + "\n" + show_list_tooltip);
 			tool_button[TOOL_RULER]->set_tooltip_text(TTR("LMB+Drag: Measure the distance between two points in 3D space.") + "\n" + TTR("Shift+LMB+Drag: Show component measurements.") + "\n" + show_list_tooltip);
+			tool_button[TOOL_MODE_PAN]->set_tooltip_text(TTR("Touch drag: Rotate the view.") + "\n" + TTR("Two-finger drag: Pan and zoom the view."));
 			_update_gizmos_menu();
 			_update_vertex_snap_tooltips();
 		} break;
@@ -3486,6 +3501,17 @@ Node3DEditor::Node3DEditor() {
 	tool_button[TOOL_RULER]->set_shortcut(ED_SHORTCUT("spatial_editor/measure", TTRC("Ruler Mode"), Key::M));
 	tool_button[TOOL_RULER]->set_accessibility_name(TTRC("Ruler Mode"));
 	tool_button[TOOL_RULER]->set_button_icon(EditorIconManager::get_icon(SNAME("Ruler")));
+
+	tool_button[TOOL_MODE_PAN] = memnew(Button);
+	tool_button_hbox->add_child(tool_button[TOOL_MODE_PAN]);
+	tool_button[TOOL_MODE_PAN]->set_toggle_mode(true);
+	tool_button[TOOL_MODE_PAN]->set_tooltip_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	tool_button[TOOL_MODE_PAN]->set_theme_type_variation(SceneStringName(FlatButton));
+	tool_button[TOOL_MODE_PAN]->connect(SceneStringName(pressed), callable_mp(this, &Node3DEditor::_menu_item_pressed).bind(MENU_TOOL_PAN));
+	tool_button[TOOL_MODE_PAN]->set_shortcut(ED_SHORTCUT("spatial_editor/tool_pan", TTRC("Pan Mode"), Key::G, true));
+	tool_button[TOOL_MODE_PAN]->set_shortcut_context(this);
+	tool_button[TOOL_MODE_PAN]->set_accessibility_name(TTRC("Pan Mode"));
+	tool_button[TOOL_MODE_PAN]->set_button_icon(EditorIconManager::get_icon(SNAME("ToolPan")));
 
 	main_flow->add_child(memnew(VSeparator));
 

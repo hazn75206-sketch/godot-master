@@ -238,6 +238,7 @@ class ProjectManager : public Control {
 	void _on_open_options_selected(int p_option);
 	void _on_recovery_mode_popup_open_normal();
 	void _on_recovery_mode_popup_open_recovery();
+	void _on_recovery_mode_popup_open_safe_import();
 
 #ifdef WEB_ENABLED
 	// Web editor exclusive methods

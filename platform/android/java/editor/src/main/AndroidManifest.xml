@@ -61,7 +61,7 @@
             android:exported="false"
             android:icon="@mipmap/themed_icon"
             android:launchMode="singleInstancePerTask"
-            android:screenOrientation="user">
+            android:screenOrientation="userLandscape">
             <layout
                 android:defaultWidth="@dimen/editor_default_window_width"
                 android:defaultHeight="@dimen/editor_default_window_height" />
@@ -94,6 +94,7 @@
             android:name=".ProjectManager"
             android:exported="true"
             android:icon="@mipmap/themed_icon"
+            android:screenOrientation="userLandscape"
             android:targetActivity=".GodotEditor">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -111,6 +112,15 @@
                 <data android:pathPattern=".*\\.godot" />
             </intent-filter>
         </activity-alias>
+        <activity
+            android:name=".GodotImportActivity"
+            android:configChanges="layoutDirection|locale|orientation|keyboardHidden|screenSize|smallestScreenSize|density|keyboard|navigation|screenLayout|uiMode|fontScale|fontWeightAdjustment"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:process=":GodotImport"
+            android:screenOrientation="userLandscape"
+            android:taskAffinity=":safe_import"
+            android:theme="@style/GodotEditorTheme" />
         <activity
             android:name=".GodotGame0"
             android:configChanges="layoutDirection|locale|orientation|keyboardHidden|screenSize|smallestScreenSize|density|keyboard|navigation|screenLayout|uiMode|fontScale|fontWeightAdjustment"

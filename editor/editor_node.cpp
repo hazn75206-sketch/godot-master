@@ -222,6 +222,12 @@
 #endif // ANDROID_ENABLED
 
 #include "modules/modules_enabled.gen.h" // For gdscript, mono.
+#ifdef MODULE_GODOT_MCP_ENABLED
+#include "modules/godot_mcp/mcp_server.h"
+#ifdef ANDROID_ENABLED
+#include "modules/godot_mcp/notch_hider.h"
+#endif
+#endif
 
 #include <cstdlib>
 
@@ -242,6 +248,15 @@ static const String INSTALL_ANDROID_BUILD_TEMPLATE_MESSAGE = TTRC("This will set
 constexpr int LARGE_RESOURCE_WARNING_SIZE_THRESHOLD = 512'000; // 500 KB
 
 bool EditorProgress::step(const String &p_state, int p_step, bool p_force_refresh) {
+	if (task == "reimport" && safe_import && p_step != last_step) {
+		last_step = p_step;
+		int current = p_step < 0 ? 0 : p_step + 1;
+		if (amount > 0 && current > amount) {
+			current = amount;
+		}
+		print_line(vformat("SAFE_IMPORT_PROGRESS %d/%d %s", current, amount, p_state));
+	}
+
 	if (!force_background && Thread::is_main_thread()) {
 		return EditorNode::progress_task_step(task, p_state, p_step, p_force_refresh);
 	} else {
@@ -251,6 +266,8 @@ bool EditorProgress::step(const String &p_state, int p_step, bool p_force_refres
 }
 
 EditorProgress::EditorProgress(const String &p_task, const String &p_label, int p_amount, bool p_can_cancel, bool p_force_background) {
+	amount = p_amount;
+	safe_import = p_task == "reimport" && OS::get_singleton() && OS::get_singleton()->get_cmdline_args().find(String("--safe-import")) != nullptr;
 	if (!p_force_background && Thread::is_main_thread()) {
 		EditorNode::progress_add_task(p_task, p_label, p_amount, p_can_cancel);
 	} else {
@@ -1694,11 +1711,42 @@ void EditorNode::_scan_external_changes() {
 	}
 
 	if (need_reload) {
+		if (bool(EditorSettings::get_singleton()->get_setting("network/mcp/auto_reload_external"))) {
+			refresh_external_changes();
+			return;
+		}
 		callable_mp((Window *)disk_changed, &Window::popup_centered_ratio).call_deferred(0.3);
 	}
 }
 
-void EditorNode::_resave_externally_modified_scenes(String p_str) {
+void EditorNode::refresh_external_changes() {
+	EditorFileSystem::get_singleton()->scan_changes();
+	_reload_modified_scenes();
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	const String project_settings_path = ps->get_resource_path().path_join("project.godot");
+	if (FileAccess::get_modified_time(project_settings_path) > ps->get_last_saved_time()) {
+		_reload_project_settings();
+	}
+	disk_changed->hide();
+}
+
+void EditorNode::poll_external_changes() {
+	EditorFileSystem::get_singleton()->scan_changes();
+	if (disk_changed->is_visible()) {
+		return;
+	}
+	_scan_external_changes();
+}
+
+void EditorNode::_resave_externally_modified_scenes(String p_action) {
+	if (p_action == "always_reload") {
+		EditorSettings::get_singleton()->set_setting("network/mcp/auto_reload_external", true);
+		refresh_external_changes();
+		return;
+	}
+	if (p_action != "resave") {
+		return;
+	}
 	save_scene_list(disk_changed_scenes);
 
 	if (disk_changed_project) {
@@ -4031,6 +4079,10 @@ void EditorNode::_menu_option_confirm(int p_option, bool p_confirmed) {
 				EditorSettings::get_singleton()->save();
 #endif
 			}
+#ifdef ANDROID_ENABLED
+			// Ganti mode window bisa me-reset atribut cutout; terapkan ulang.
+			notch_hider_apply();
+#endif
 		} break;
 		case EDITOR_TAKE_SCREENSHOT: {
 			screenshot_timer->start();
@@ -4338,6 +4390,8 @@ void EditorNode::_exit_editor(int p_exit_code) {
 	exiting = true;
 	waiting_for_first_scan = false;
 	resource_preview->stop(); // Stop early to avoid crashes.
+	// Never leave the MCP server enabled across sessions: the user must re-enable it manually.
+	McpServer::get_singleton()->set_enabled(false);
 	_save_editor_layout();
 
 	// Dim the editor window while it's quitting to make it clearer that it's busy.
@@ -8679,6 +8733,9 @@ EditorNode::EditorNode() {
 	if (!EditorSettings::get_singleton()) {
 		EditorSettings::create();
 	}
+#ifdef MODULE_GODOT_MCP_ENABLED
+	McpServer::register_editor_settings();
+#endif
 
 	ED_SHORTCUT("editor/lock_selected_nodes", TTRC("Lock Selected Node(s)"), KeyModifierMask::CMD_OR_CTRL | Key::L);
 	ED_SHORTCUT("editor/unlock_selected_nodes", TTRC("Unlock Selected Node(s)"), KeyModifierMask::CMD_OR_CTRL | KeyModifierMask::SHIFT | Key::L);
@@ -9626,29 +9683,30 @@ EditorNode::EditorNode() {
 
 	disk_changed = memnew(ConfirmationDialog);
 	{
-		disk_changed->set_title(TTR("Files have been modified outside Godot"));
+		disk_changed->set_title(TTR("File telah diubah di luar Godot"));
 
 		VBoxContainer *vbc = memnew(VBoxContainer);
 		disk_changed->add_child(vbc);
 
 		Label *dl = memnew(Label);
-		dl->set_text(TTR("The following files are newer on disk:"));
+		dl->set_text(TTR("File berikut lebih baru di disk:"));
 		vbc->add_child(dl);
 
 		disk_changed_list = memnew(Tree);
-		disk_changed_list->set_accessibility_name(TTRC("The following files are newer on disk:"));
+		disk_changed_list->set_accessibility_name(TTRC("File berikut lebih baru di disk:"));
 		vbc->add_child(disk_changed_list);
 		disk_changed_list->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 
 		Label *what_action_label = memnew(Label);
-		what_action_label->set_text(TTR("What action should be taken?"));
+		what_action_label->set_text(TTR("Tindakan apa yang harus dilakukan?"));
 		vbc->add_child(what_action_label);
 
 		disk_changed->connect(SceneStringName(confirmed), callable_mp(this, &EditorNode::_reload_modified_scenes));
 		disk_changed->connect(SceneStringName(confirmed), callable_mp(this, &EditorNode::_reload_project_settings));
-		disk_changed->set_ok_button_text(TTR("Reload from disk"));
+		disk_changed->set_ok_button_text(TTR("Muat ulang dari disk"));
 
-		disk_changed->add_button(TTR("Ignore external changes"), !DisplayServer::get_singleton()->get_swap_cancel_ok(), "resave");
+		disk_changed->add_button(TTR("Abaikan perubahan eksternal"), !DisplayServer::get_singleton()->get_swap_cancel_ok(), "resave");
+		disk_changed->add_button(TTR("Selalu muat ulang"), false, "always_reload");
 		disk_changed->connect("custom_action", callable_mp(this, &EditorNode::_resave_externally_modified_scenes));
 	}
 
