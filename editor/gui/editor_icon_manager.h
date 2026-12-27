@@ -49,4 +49,5 @@ public:
 	EditorIconManager();
 
 	static Ref<Texture2D> get_icon(const StringName &p_icon_name);
+	static bool is_initialized() { return singleton != nullptr; }
 };

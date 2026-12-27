@@ -30,6 +30,7 @@
 
 #include "editor_icon_manager.h"
 
+#include "core/error/error_macros.h"
 #include "editor/editor_node.h"
 #include "scene/resources/atlas_texture.h"
 
@@ -46,6 +47,10 @@ EditorIconManager::EditorIconManager() {
 }
 
 Ref<Texture2D> EditorIconManager::get_icon(const StringName &p_icon_name) {
+	if (!singleton) {
+		ERR_PRINT("EditorIconManager::get_icon() called before initialization for icon: " + p_icon_name.string());
+		return Ref<Texture2D>();
+	}
 	Ref<AtlasTexture> *existing = singleton->icons.getptr(p_icon_name);
 	if (existing) {
 		return *existing;

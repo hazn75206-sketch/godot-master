@@ -44,6 +44,7 @@
 #include "editor/inspector/editor_property_name_processor.h"
 #include "editor/inspector/editor_sectioned_inspector.h"
 #include "editor/scene/3d/node_3d_editor_plugin.h"
+#include "editor/settings/editor_diagnostics.h"
 #include "editor/settings/editor_event_search_bar.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/settings/event_listener_line_edit.h"
@@ -217,17 +218,32 @@ void EditorSettingsDialog::cancel_pressed() {
 
 void EditorSettingsDialog::popup_edit_settings() {
 	if (!EditorSettings::get_singleton()) {
+		print_line("[EditAllSettings] popup_edit_settings aborted: EditorSettings singleton missing");
+		EditorDiagnostics::journal("edit_all.popup", "stage=abort_no_editor_settings");
 		return;
 	}
+	print_line(vformat("[EditAllSettings] popup_edit_settings enter project_manager=%s", _is_in_project_manager() ? "yes" : "no"));
+	EditorDiagnostics::journal("edit_all.popup", "stage=enter");
 
 	EditorSettings::get_singleton()->update_text_editor_themes_list(); // Make sure we have an up to date list of themes.
+	print_line("[EditAllSettings] text editor themes list updated");
+	EditorDiagnostics::journal("edit_all.popup", "stage=themes_updated");
 
 	_update_dynamic_property_hints();
+	print_line("[EditAllSettings] dynamic property hints updated");
+	EditorDiagnostics::journal("edit_all.popup", "stage=hints_updated");
 
 	inspector->edit(EditorSettings::get_singleton());
+	print_line("[EditAllSettings] inspector->edit completed");
+	EditorDiagnostics::journal("edit_all.popup", "stage=inspector_edit_done");
+
 	inspector->get_inspector()->update_tree();
+	print_line("[EditAllSettings] inspector tree updated");
+	EditorDiagnostics::journal("edit_all.popup", "stage=inspector_tree_updated");
 
 	_update_shortcuts();
+	print_line("[EditAllSettings] shortcuts updated");
+	EditorDiagnostics::journal("edit_all.popup", "stage=shortcuts_updated");
 	set_process_shortcut_input(true);
 
 	// Restore valid window bounds or pop up at default size.
@@ -249,8 +265,12 @@ void EditorSettingsDialog::popup_edit_settings() {
 		popup_centered_clamped(Size2(900, 700) * EDSCALE, 0.8);
 	}
 #endif
+	print_line(vformat("[EditAllSettings] popup completed visible=%s size=%s", is_visible() ? "yes" : "no", get_size()));
+	EditorDiagnostics::journal("edit_all.popup", vformat("stage=popup_done visible=%s size=%s", is_visible() ? "yes" : "no", get_size()));
 
 	_focus_current_search_box();
+	print_line("[EditAllSettings] focus search box completed");
+	EditorDiagnostics::journal("edit_all.popup", "stage=focus_search_done");
 }
 
 void EditorSettingsDialog::set_advanced_mode_enabled(bool p_enabled) {
@@ -1009,6 +1029,8 @@ void EditorSettingsDialog::_bind_methods() {
 
 EditorSettingsDialog::EditorSettingsDialog() {
 	singleton = this;
+	print_line("[EditAllSettings] EditorSettingsDialog constructor enter");
+	EditorDiagnostics::journal("edit_all.dialog", "stage=constructor_enter");
 
 	set_title(TTRC("Editor Settings"));
 	set_flag(FLAG_MAXIMIZE_DISABLED, false);
@@ -1137,6 +1159,9 @@ EditorSettingsDialog::EditorSettingsDialog() {
 	plugin.instantiate();
 	plugin->inspector = inspector;
 	EditorInspector::add_inspector_plugin(plugin);
+
+	print_line("[EditAllSettings] EditorSettingsDialog constructor completed");
+	EditorDiagnostics::journal("edit_all.dialog", "stage=constructor_completed");
 }
 
 EditorSettingsDialog::~EditorSettingsDialog() {

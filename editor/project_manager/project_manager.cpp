@@ -45,6 +45,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/gui/editor_about.h"
 #include "editor/gui/editor_file_dialog.h"
+#include "editor/gui/editor_icon_manager.h"
 #include "editor/gui/editor_title_bar.h"
 #include "editor/gui/editor_version_button.h"
 #include "editor/inspector/editor_inspector.h"
@@ -54,6 +55,7 @@
 #include "editor/project_manager/project_operations.h"
 #include "editor/project_manager/project_tag.h"
 #include "editor/project_manager/quick_settings_dialog.h"
+#include "editor/settings/editor_diagnostics.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "editor/themes/editor_theme_manager.h"
@@ -525,12 +527,25 @@ void ProjectManager::_dim_window() {
 // Quick settings.
 
 void ProjectManager::_show_quick_settings() {
+	print_line("[EditAllSettings] Quick settings requested");
+	EditorDiagnostics::journal("quick_settings.show", "stage=enter");
 	if (!EditorPropertyNameProcessor::get_singleton()) {
 		EditorPropertyNameProcessor *epnp = memnew(EditorPropertyNameProcessor);
 		add_child(epnp);
-
+	}
+	if (!EditorIconManager::is_initialized()) {
+		EditorIconManager *icon_manager = memnew(EditorIconManager);
+		add_child(icon_manager);
+	}
+	static bool doc_generation_requested = false;
+	if (!doc_generation_requested) {
+		doc_generation_requested = true;
+		print_line("[EditAllSettings] Generating editor help documentation for Project Manager");
+		EditorDiagnostics::journal("quick_settings.show", "stage=generate_editor_help_doc");
 		EditorHelp::generate_doc();
 	}
+	print_line(vformat("[EditAllSettings] Quick Settings popup icon_manager=%s doc_generation=%s", EditorIconManager::is_initialized() ? "ready" : "missing", doc_generation_requested ? "requested" : "not_requested"));
+	EditorDiagnostics::journal("quick_settings.show", "stage=popup");
 	quick_settings_dialog->popup_centered(Size2(640, 200) * EDSCALE);
 }
 
@@ -1700,6 +1715,13 @@ ProjectManager::ProjectManager() {
 	// Used by tag display and QuickSettingsDialog.
 	EditorPropertyNameProcessor *epnp = memnew(EditorPropertyNameProcessor);
 	add_child(epnp);
+
+	// EditorIconManager is needed by inspector property editors (arrays/dictionaries),
+	// including the Editor Settings dialog opened from Quick Settings ("Edit All Settings").
+	EditorIconManager *icon_manager = memnew(EditorIconManager);
+	add_child(icon_manager);
+	print_line("[EditAllSettings] EditorIconManager initialized in ProjectManager");
+	EditorDiagnostics::journal("diagnostics.icon_manager", "state=ready source=project_manager");
 
 	// Initialize UI.
 	{

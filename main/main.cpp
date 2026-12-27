@@ -131,6 +131,7 @@
 #include "editor/gui/progress_dialog.h"
 #include "editor/project_manager/project_manager.h"
 #include "editor/register_editor_types.h"
+#include "editor/settings/editor_diagnostics.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/translations/editor_translation.h"
 
@@ -2365,6 +2366,12 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		}
 		OS::get_singleton()->add_logger(memnew(RotatedFileLogger(base_path, max_files)));
 	}
+
+#ifdef TOOLS_ENABLED
+	if (editor || project_manager) {
+		EditorDiagnostics::initialize(project_manager ? "project_manager" : "editor");
+	}
+#endif
 
 	if (main_args.is_empty() && String(GLOBAL_GET("application/run/main_scene")) == "") {
 #ifdef TOOLS_ENABLED
@@ -5546,6 +5553,10 @@ void Main::cleanup(bool p_force) {
 	message_queue->flush();
 	memdelete(message_queue);
 	message_queue = nullptr;
+
+#ifdef TOOLS_ENABLED
+	EditorDiagnostics::shutdown();
+#endif
 
 #if defined(STEAMAPI_ENABLED)
 	memdelete(steam_tracker);

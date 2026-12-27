@@ -34,6 +34,7 @@
 #include "editor/doc/editor_help.h"
 #include "editor/editor_string_names.h"
 #include "editor/inspector/editor_properties.h"
+#include "editor/settings/editor_diagnostics.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/settings/editor_settings_dialog.h"
 #include "editor/themes/editor_scale.h"
@@ -246,17 +247,33 @@ void QuickSettingsDialog::_set_setting_value(const String &p_setting, const Vari
 }
 
 void QuickSettingsDialog::_show_full_settings() {
+	const String parent_class = get_parent() ? get_parent()->get_class() : String("null");
+	print_line(vformat("[EditAllSettings] _show_full_settings enter parent=%s existing_dialog=%s", parent_class, editor_settings_dialog ? "yes" : "no"));
+	EditorDiagnostics::journal("edit_all.enter", "parent=" + parent_class + " existing_dialog=" + (editor_settings_dialog ? "yes" : "no"));
 	if (!editor_settings_dialog) {
+		print_line("[EditAllSettings] Creating default inspector plugin");
+		EditorDiagnostics::journal("edit_all.stage", "stage=create_inspector_plugin");
 		Ref<EditorInspectorDefaultPlugin> eidp;
 		eidp.instantiate();
 		EditorInspector::add_inspector_plugin(eidp);
-
+		print_line("[EditAllSettings] Creating EditorSettingsDialog");
+		EditorDiagnostics::journal("edit_all.stage", "stage=create_editor_settings_dialog");
 		editor_settings_dialog = memnew(EditorSettingsDialog);
+		print_line("[EditAllSettings] EditorSettingsDialog created; adding to ProjectManager");
+		EditorDiagnostics::journal("edit_all.stage", "stage=add_dialog_to_parent");
 		get_parent()->add_child(editor_settings_dialog);
 		editor_settings_dialog->connect("restart_requested", callable_mp(this, &QuickSettingsDialog::_request_restart));
+		print_line("[EditAllSettings] EditorSettingsDialog added to parent");
+		EditorDiagnostics::journal("edit_all.stage", "stage=dialog_added");
+	} else {
+		print_line("[EditAllSettings] Reusing existing EditorSettingsDialog");
 	}
 	hide();
+	print_line("[EditAllSettings] Calling popup_edit_settings");
+	EditorDiagnostics::journal("edit_all.stage", "stage=popup_edit_settings_call");
 	editor_settings_dialog->popup_edit_settings();
+	print_line(vformat("[EditAllSettings] popup_edit_settings returned visible=%s size=%s", editor_settings_dialog->is_visible() ? "yes" : "no", editor_settings_dialog->get_size()));
+	EditorDiagnostics::journal("edit_all.exit", vformat("visible=%s size=%s", editor_settings_dialog->is_visible() ? "yes" : "no", editor_settings_dialog->get_size()));
 }
 
 void QuickSettingsDialog::_request_restart() {
