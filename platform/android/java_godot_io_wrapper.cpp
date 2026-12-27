@@ -71,6 +71,9 @@ GodotIOJavaWrapper::GodotIOJavaWrapper(JNIEnv *p_env, jobject p_godot_io_instanc
 		_get_screen_orientation = p_env->GetMethodID(cls, "getScreenOrientation", "()I");
 		_get_system_dir = p_env->GetMethodID(cls, "getSystemDir", "(IZ)Ljava/lang/String;");
 		_get_display_rotation = p_env->GetMethodID(cls, "getDisplayRotation", "()I");
+		_show_text_selection_action_mode = p_env->GetMethodID(cls, "showTextSelectionActionMode", "(IIIIZZZZZ)V");
+		_update_text_selection_action_mode = p_env->GetMethodID(cls, "updateTextSelectionActionMode", "(IIIIZZZZZ)V");
+		_hide_text_selection_action_mode = p_env->GetMethodID(cls, "hideTextSelectionActionMode", "()V");
 	}
 }
 
@@ -313,4 +316,28 @@ int GodotIOJavaWrapper::get_vk_height() {
 
 void GodotIOJavaWrapper::set_vk_height(int p_height) {
 	virtual_keyboard_height.set(p_height);
+}
+
+void GodotIOJavaWrapper::show_text_selection_action_mode(const Rect2i &p_rect, bool p_editable, bool p_has_selection, bool p_clipboard_has_text, bool p_can_select_all, bool p_secret) {
+	if (_show_text_selection_action_mode) {
+		JNIEnv *env = get_jni_env();
+		ERR_FAIL_NULL(env);
+		env->CallVoidMethod(godot_io_instance, _show_text_selection_action_mode, p_rect.position.x, p_rect.position.y, p_rect.size.width, p_rect.size.height, p_editable, p_has_selection, p_clipboard_has_text, p_can_select_all, p_secret);
+	}
+}
+
+void GodotIOJavaWrapper::update_text_selection_action_mode(const Rect2i &p_rect, bool p_editable, bool p_has_selection, bool p_clipboard_has_text, bool p_can_select_all, bool p_secret) {
+	if (_update_text_selection_action_mode) {
+		JNIEnv *env = get_jni_env();
+		ERR_FAIL_NULL(env);
+		env->CallVoidMethod(godot_io_instance, _update_text_selection_action_mode, p_rect.position.x, p_rect.position.y, p_rect.size.width, p_rect.size.height, p_editable, p_has_selection, p_clipboard_has_text, p_can_select_all, p_secret);
+	}
+}
+
+void GodotIOJavaWrapper::hide_text_selection_action_mode() {
+	if (_hide_text_selection_action_mode) {
+		JNIEnv *env = get_jni_env();
+		ERR_FAIL_NULL(env);
+		env->CallVoidMethod(godot_io_instance, _hide_text_selection_action_mode);
+	}
 }

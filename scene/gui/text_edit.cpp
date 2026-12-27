@@ -680,6 +680,8 @@ void TextEdit::_accessibility_action_set_value(const Variant &p_data) {
 
 void TextEdit::_accessibility_action_menu(const Variant &p_data) {
 	if (context_menu_enabled) {
+		native_text_selection_action_mode_dismissed = true;
+		_hide_native_text_selection_action_mode();
 		_update_context_menu();
 		adjust_viewport_to_caret();
 		menu->set_position(get_screen_position() + get_caret_draw_pos());
@@ -758,6 +760,10 @@ void TextEdit::_notification(int p_what) {
 		case NOTIFICATION_EXIT_TREE:
 		case NOTIFICATION_ACCESSIBILITY_INVALIDATE: {
 			text.clear_accessibility();
+			if (p_what == NOTIFICATION_EXIT_TREE) {
+				_hide_native_text_selection_action_mode();
+				native_text_selection_action_mode_dismissed = false;
+			}
 		} break;
 
 		case NOTIFICATION_ACCESSIBILITY_UPDATE: {
@@ -862,12 +868,17 @@ void TextEdit::_notification(int p_what) {
 		case NOTIFICATION_RESIZED: {
 			_update_scrollbars();
 			_update_wrap_at_column();
+			if (native_text_selection_action_mode_active) {
+				_update_native_text_selection_action_mode();
+			}
 		} break;
 
 		case NOTIFICATION_VISIBILITY_CHANGED: {
 			if (is_visible()) {
 				callable_mp(this, &TextEdit::_update_scrollbars).call_deferred();
 				callable_mp(this, &TextEdit::_update_wrap_at_column).call_deferred(false);
+			} else {
+				_hide_native_text_selection_action_mode();
 			}
 		} break;
 
@@ -891,6 +902,7 @@ void TextEdit::_notification(int p_what) {
 			draw_caret = false;
 			queue_redraw();
 			set_selection_mode(SelectionMode::SELECTION_MODE_NONE);
+			_hide_native_text_selection_action_mode();
 		} break;
 
 		case NOTIFICATION_INTERNAL_PROCESS: {
@@ -2153,6 +2165,7 @@ void TextEdit::_notification(int p_what) {
 				draw_caret = true;
 			}
 
+			native_text_selection_action_mode_dismissed = false;
 			if (editable && virtual_keyboard_show_on_focus) {
 				_show_virtual_keyboard();
 			}
@@ -2163,6 +2176,7 @@ void TextEdit::_notification(int p_what) {
 				caret_blink_timer->stop();
 			}
 
+			_hide_native_text_selection_action_mode();
 			apply_ime();
 
 			if (DisplayServer::get_singleton()->has_feature(DisplayServerEnums::FEATURE_VIRTUAL_KEYBOARD) && virtual_keyboard_enabled) {
@@ -2495,7 +2509,15 @@ void TextEdit::gui_input(const Ref<InputEvent> &p_gui_input) {
 	int event_device_id = p_gui_input->get_device();
 	Ref<InputEventMouseButton> mb = p_gui_input;
 
+	if (mb.is_valid() && mb->get_button_index() == MouseButton::RIGHT && event_device_id == InputEvent::DEVICE_ID_EMULATION && _is_native_text_selection_action_mode_available()) {
+		accept_event();
+		return;
+	}
+
 	if (mb.is_valid() && event_device_id != InputEvent::DEVICE_ID_EMULATION) {
+		if (mb->is_pressed()) {
+			native_text_selection_action_mode_dismissed = false;
+		}
 		show_selection_handle = false; // Hiding selection handle because mouse is used.
 
 		Vector2i mpos = mb->get_position();
@@ -2726,6 +2748,8 @@ void TextEdit::gui_input(const Ref<InputEvent> &p_gui_input) {
 				}
 
 				if (context_menu_enabled) {
+					native_text_selection_action_mode_dismissed = true;
+					_hide_native_text_selection_action_mode();
 					_update_context_menu();
 					menu->set_position(get_screen_transform().xform(mpos));
 					menu->reset_size();
@@ -2772,6 +2796,29 @@ void TextEdit::gui_input(const Ref<InputEvent> &p_gui_input) {
 	Ref<InputEventScreenTouch> touch = p_gui_input;
 	if (touch.is_valid() && event_device_id != InputEvent::DEVICE_ID_EMULATION) {
 		show_selection_handle = true;
+
+		if (touch->is_pressed() && touch->is_long_press()) {
+			native_text_selection_action_mode_dismissed = false;
+			if (selecting_enabled && !(text.size() == 1 && text[0].is_empty())) {
+				Point2i pos = get_line_column_at_pos(touch->get_position());
+				remove_secondary_carets();
+				set_selection_mode(SelectionMode::SELECTION_MODE_NONE);
+				set_caret_line(pos.y, false, true, -1, 0);
+				set_caret_column(pos.x, true, 0);
+				if (has_selection(0)) {
+					deselect(0);
+				}
+				select_word_under_caret(0);
+				if (has_selection(0)) {
+					_update_native_text_selection_action_mode();
+				}
+			}
+			accept_event();
+			return;
+		}
+		if (touch->is_pressed()) {
+			native_text_selection_action_mode_dismissed = false;
+		}
 
 		// Prioritizing selection handle input
 		if (touch->is_pressed() && selection_handle_enabled) {
@@ -3228,6 +3275,8 @@ void TextEdit::gui_input(const Ref<InputEvent> &p_gui_input) {
 		if (k->is_action("ui_menu", true)) {
 			_push_current_op();
 			if (context_menu_enabled) {
+				native_text_selection_action_mode_dismissed = true;
+				_hide_native_text_selection_action_mode();
 				_update_context_menu();
 				adjust_viewport_to_caret();
 				menu->set_position(get_screen_transform().xform(get_caret_draw_pos()));
@@ -4364,6 +4413,9 @@ void TextEdit::set_editable(bool p_editable) {
 	}
 
 	editable = p_editable;
+	if (native_text_selection_action_mode_active) {
+		_update_native_text_selection_action_mode();
+	}
 	if (editable) {
 		draw_caret = true;
 	}
@@ -8843,6 +8895,117 @@ Key TextEdit::_get_menu_action_accelerator(const String &p_action) {
 	}
 }
 
+bool TextEdit::_is_native_text_selection_action_mode_available() const {
+	DisplayServer *ds = DisplayServer::get_singleton();
+	if (!ds || !ds->has_feature(DisplayServerEnums::FEATURE_NATIVE_TEXT_SELECTION_ACTION_MODE)) {
+		return false;
+	}
+	Engine *engine = Engine::get_singleton();
+	return engine && (engine->is_editor_hint() || engine->is_project_manager_hint());
+}
+
+Rect2i TextEdit::_get_native_text_selection_action_rect() const {
+	if (carets.is_empty()) {
+		return Rect2i();
+	}
+	int caret = 0;
+	Rect2i local_rect;
+	if (has_selection(caret)) {
+		int from_line = get_selection_from_line(caret);
+		int from_column = get_selection_from_column(caret);
+		int to_line = get_selection_to_line(caret);
+		int to_column = get_selection_to_column(caret);
+		Rect2i from_rect = get_rect_at_line_column(from_line, from_column);
+		Rect2i to_rect = get_rect_at_line_column(to_line, to_column);
+		bool from_valid = from_rect.position.x >= 0 && from_rect.position.y >= 0;
+		bool to_valid = to_rect.position.x >= 0 && to_rect.position.y >= 0;
+		if (from_valid && to_valid && from_line == to_line) {
+			int left = MIN(from_rect.position.x, to_rect.position.x);
+			int right = MAX(from_rect.position.x + from_rect.size.x, to_rect.position.x + to_rect.size.x);
+			int top = MIN(from_rect.position.y, to_rect.position.y);
+			int height = MAX(from_rect.size.y, to_rect.size.y);
+			local_rect = Rect2i(left, top, MAX(1, right - left), MAX(1, height));
+		} else if (to_valid) {
+			local_rect = to_rect;
+		} else if (from_valid) {
+			local_rect = from_rect;
+		}
+	}
+	if (local_rect.size.x <= 0 || local_rect.size.y <= 0) {
+		Point2 caret_pos = get_caret_draw_pos(caret);
+		local_rect = Rect2i((int)caret_pos.x, (int)caret_pos.y, 1, get_line_height());
+	}
+	Rect2 screen_rect = get_screen_transform().xform(Rect2(local_rect));
+	return Rect2i(Math::floor(screen_rect.position.x), Math::floor(screen_rect.position.y), MAX(1, (int)Math::ceil(screen_rect.size.x)), MAX(1, (int)Math::ceil(screen_rect.size.y)));
+}
+
+void TextEdit::_hide_native_text_selection_action_mode() {
+	if (!native_text_selection_action_mode_active) {
+		return;
+	}
+	native_text_selection_action_mode_active = false;
+	DisplayServer *ds = DisplayServer::get_singleton();
+	if (ds) {
+		ds->native_text_selection_action_mode_hide();
+	}
+}
+
+void TextEdit::_update_native_text_selection_action_mode() {
+	DisplayServer *ds = DisplayServer::get_singleton();
+	if (!ds || !_is_native_text_selection_action_mode_available()) {
+		_hide_native_text_selection_action_mode();
+		return;
+	}
+	if (native_text_selection_action_mode_dismissed || !has_focus() || !is_visible_in_tree() || !selecting_enabled || !has_selection()) {
+		_hide_native_text_selection_action_mode();
+		return;
+	}
+	Rect2i rect = _get_native_text_selection_action_rect();
+	if (rect.size.x <= 0 || rect.size.y <= 0) {
+		_hide_native_text_selection_action_mode();
+		return;
+	}
+	bool editable_state = editable;
+	bool clipboard_has_text = ds->clipboard_has();
+	bool can_select_all = selecting_enabled && !(text.size() == 1 && text[0].is_empty());
+	if (native_text_selection_action_mode_active) {
+		ds->native_text_selection_action_mode_update(rect, editable_state, true, clipboard_has_text, can_select_all, false);
+	} else {
+		native_text_selection_action_mode_active = true;
+		ds->native_text_selection_action_mode_show(callable_mp(this, &TextEdit::_on_native_text_selection_action), rect, editable_state, true, clipboard_has_text, can_select_all, false);
+	}
+}
+
+void TextEdit::_on_native_text_selection_action(int p_action) {
+	if (p_action != DisplayServerEnums::NATIVE_TEXT_SELECTION_ACTION_CLOSED) {
+		_hide_native_text_selection_action_mode();
+	}
+	native_text_selection_action_mode_active = false;
+	native_text_selection_action_mode_dismissed = true;
+	switch (p_action) {
+		case DisplayServerEnums::NATIVE_TEXT_SELECTION_ACTION_CUT: {
+			if (editable) {
+				cut();
+			}
+		} break;
+		case DisplayServerEnums::NATIVE_TEXT_SELECTION_ACTION_COPY: {
+			copy();
+		} break;
+		case DisplayServerEnums::NATIVE_TEXT_SELECTION_ACTION_PASTE: {
+			if (editable) {
+				paste();
+			}
+		} break;
+		case DisplayServerEnums::NATIVE_TEXT_SELECTION_ACTION_SELECT_ALL: {
+			if (selecting_enabled) {
+				select_all();
+			}
+		} break;
+		case DisplayServerEnums::NATIVE_TEXT_SELECTION_ACTION_CLOSED: {
+		} break;
+	}
+}
+
 void TextEdit::_generate_context_menu() {
 	menu = memnew(PopupMenu);
 	add_child(menu, false, INTERNAL_MODE_FRONT);
@@ -9268,12 +9431,14 @@ void TextEdit::_cancel_drag_and_drop_text() {
 /* Selection */
 void TextEdit::_selection_changed(int p_caret) {
 	if (!selecting_enabled) {
+		_hide_native_text_selection_action_mode();
 		return;
 	}
 
 	_cancel_drag_and_drop_text();
 	queue_accessibility_update();
 	queue_redraw();
+	_update_native_text_selection_action_mode();
 }
 
 void TextEdit::_click_selection_held() {
@@ -9598,11 +9763,17 @@ void TextEdit::_h_scroll_moved() {
 	first_visible_col = h_scroll->get_value();
 	queue_accessibility_update();
 	queue_redraw();
+	if (native_text_selection_action_mode_active) {
+		_update_native_text_selection_action_mode();
+	}
 }
 
 void TextEdit::_v_scroll_moved() {
 	// Set line ofs and wrap ofs.
 	int v_scroll_i = Math::floor(get_v_scroll());
+	if (native_text_selection_action_mode_active) {
+		_update_native_text_selection_action_mode();
+	}
 
 	if (_using_placeholder()) {
 		first_visible_line = 0;

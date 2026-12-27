@@ -178,6 +178,14 @@ private:
 		bool drag_attempt = false;
 	} selection;
 
+	bool native_text_selection_action_mode_active = false;
+	bool native_text_selection_action_mode_dismissed = false;
+	bool _is_native_text_selection_action_mode_available() const;
+	Rect2i _get_native_text_selection_action_rect() const;
+	void _update_native_text_selection_action_mode();
+	void _hide_native_text_selection_action_mode();
+	void _on_native_text_selection_action(int p_action);
+
 	struct TextOperation {
 		int caret_column = 0;
 		float scroll_offset = 0.0;

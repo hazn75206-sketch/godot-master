@@ -97,6 +97,7 @@ class DisplayServerAndroid : public DisplayServer {
 	Callable input_dialog_callback;
 
 	Callable file_picker_callback;
+	Callable native_text_selection_action_callback;
 
 	template <typename... Args>
 	void _window_callback(const Callable &p_callable, bool p_deferred, const Args &...p_rest_args) const;
@@ -108,6 +109,12 @@ public:
 
 	virtual bool has_feature(DisplayServerEnums::Feature p_feature) const override;
 	virtual String get_name() const override;
+
+	virtual void native_text_selection_action_mode_show(const Callable &p_callback, const Rect2i &p_rect, bool p_editable, bool p_has_selection, bool p_clipboard_has_text, bool p_can_select_all, bool p_secret) override;
+	virtual void native_text_selection_action_mode_update(const Rect2i &p_rect, bool p_editable, bool p_has_selection, bool p_clipboard_has_text, bool p_can_select_all, bool p_secret) override;
+	virtual void native_text_selection_action_mode_hide() override;
+	void emit_native_text_selection_action(int p_action);
+	void emit_native_text_selection_action_mode_closed();
 
 	virtual int accessibility_should_increase_contrast() const override;
 	virtual int accessibility_screen_reader_active() const override;

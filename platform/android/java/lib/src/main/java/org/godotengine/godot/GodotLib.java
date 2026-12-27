@@ -355,4 +355,8 @@ public class GodotLib {
 	static native boolean hasFeature(String feature);
 
 	static native void onPictureInPictureModeChanged(boolean isInPictureInPictureMode);
+
+	public static native void onTextSelectionAction(int action);
+
+	public static native void onTextSelectionActionModeClosed();
 }

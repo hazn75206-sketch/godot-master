@@ -116,6 +116,10 @@ public:
 
 	virtual bool has_feature(DisplayServerEnums::Feature p_feature) const = 0;
 
+	virtual void native_text_selection_action_mode_show(const Callable &p_callback, const Rect2i &p_rect, bool p_editable, bool p_has_selection, bool p_clipboard_has_text, bool p_can_select_all, bool p_secret) {}
+	virtual void native_text_selection_action_mode_update(const Rect2i &p_rect, bool p_editable, bool p_has_selection, bool p_clipboard_has_text, bool p_can_select_all, bool p_secret) {}
+	virtual void native_text_selection_action_mode_hide() {}
+
 	virtual void process_events() = 0;
 	virtual void force_process_and_drop_events();
 

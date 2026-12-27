@@ -817,6 +817,18 @@ JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_hasFeature(JNIEnv
 	return false;
 }
 
+JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_onTextSelectionAction(JNIEnv *env, jclass clazz, jint p_action) {
+	if (DisplayServerAndroid *dsa = Object::cast_to<DisplayServerAndroid>(DisplayServer::get_singleton())) {
+		dsa->emit_native_text_selection_action(p_action);
+	}
+}
+
+JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_onTextSelectionActionModeClosed(JNIEnv *env, jclass clazz) {
+	if (DisplayServerAndroid *dsa = Object::cast_to<DisplayServerAndroid>(DisplayServer::get_singleton())) {
+		dsa->emit_native_text_selection_action_mode_closed();
+	}
+}
+
 JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_onPictureInPictureModeChanged(JNIEnv *env, jclass clazz, jboolean p_is_in_picture_in_picture_mode) {
 	if (step.get() <= STEP_SETUP) {
 		return;

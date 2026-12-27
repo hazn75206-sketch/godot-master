@@ -87,4 +87,6 @@ JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_isEditorHint(JNIE
 JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_isProjectManagerHint(JNIEnv *env, jclass clazz);
 JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_hasFeature(JNIEnv *env, jclass clazz, jstring p_feature);
 JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_onPictureInPictureModeChanged(JNIEnv *env, jclass clazz, jboolean p_is_in_picture_in_picture_mode);
+JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_onTextSelectionAction(JNIEnv *env, jclass clazz, jint p_action);
+JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_onTextSelectionActionModeClosed(JNIEnv *env, jclass clazz);
 }

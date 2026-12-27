@@ -383,6 +383,14 @@ private:
 	PopupMenu *menu_dir = nullptr;
 	PopupMenu *menu_ctl = nullptr;
 
+	bool native_text_selection_action_mode_active = false;
+	bool native_text_selection_action_mode_dismissed = false;
+	bool _is_native_text_selection_action_mode_available() const;
+	Rect2i _get_native_text_selection_action_rect() const;
+	void _update_native_text_selection_action_mode();
+	void _hide_native_text_selection_action_mode();
+	void _on_native_text_selection_action(int p_action);
+
 	Callable inline_object_drawer;
 	Callable inline_object_click_handler;
 

@@ -32,6 +32,7 @@ package org.godotengine.godot;
 
 import org.godotengine.godot.error.Error;
 import org.godotengine.godot.input.GodotEditText;
+import org.godotengine.godot.input.GodotTextSelectionActionMode;
 
 import android.app.Activity;
 import android.content.Context;
@@ -69,6 +70,7 @@ public class GodotIO {
 
 	private final String uniqueId;
 	GodotEditText edit;
+	private GodotTextSelectionActionMode textSelectionActionMode;
 
 	final int SCREEN_LANDSCAPE = 0;
 	final int SCREEN_PORTRAIT = 1;
@@ -301,6 +303,27 @@ public class GodotIO {
 	public void hideKeyboard() {
 		if (edit != null)
 			edit.hideKeyboard();
+	}
+
+	private GodotTextSelectionActionMode getTextSelectionActionMode() {
+		if (textSelectionActionMode == null) {
+			textSelectionActionMode = new GodotTextSelectionActionMode(godot);
+		}
+		return textSelectionActionMode;
+	}
+
+	public void showTextSelectionActionMode(int x, int y, int width, int height, boolean editable, boolean hasSelection, boolean clipboardHasText, boolean canSelectAll, boolean secret) {
+		getTextSelectionActionMode().show(x, y, width, height, editable, hasSelection, clipboardHasText, canSelectAll, secret);
+	}
+
+	public void updateTextSelectionActionMode(int x, int y, int width, int height, boolean editable, boolean hasSelection, boolean clipboardHasText, boolean canSelectAll, boolean secret) {
+		getTextSelectionActionMode().update(x, y, width, height, editable, hasSelection, clipboardHasText, canSelectAll, secret);
+	}
+
+	public void hideTextSelectionActionMode() {
+		if (textSelectionActionMode != null) {
+			textSelectionActionMode.hide();
+		}
 	}
 
 	public void setScreenOrientation(int p_orientation) {

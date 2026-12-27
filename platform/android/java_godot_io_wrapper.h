@@ -61,6 +61,9 @@ private:
 	jmethodID _set_screen_orientation = nullptr;
 	jmethodID _get_screen_orientation = nullptr;
 	jmethodID _get_system_dir = nullptr;
+	jmethodID _show_text_selection_action_mode = nullptr;
+	jmethodID _update_text_selection_action_mode = nullptr;
+	jmethodID _hide_text_selection_action_mode = nullptr;
 
 public:
 	GodotIOJavaWrapper(JNIEnv *p_env, jobject p_godot_io_instance);
@@ -89,5 +92,8 @@ public:
 	void set_screen_orientation(int p_orient);
 	int get_screen_orientation();
 	String get_system_dir(int p_dir, bool p_shared_storage);
+	void show_text_selection_action_mode(const Rect2i &p_rect, bool p_editable, bool p_has_selection, bool p_clipboard_has_text, bool p_can_select_all, bool p_secret);
+	void update_text_selection_action_mode(const Rect2i &p_rect, bool p_editable, bool p_has_selection, bool p_clipboard_has_text, bool p_can_select_all, bool p_secret);
+	void hide_text_selection_action_mode();
 	int get_display_rotation();
 };

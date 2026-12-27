@@ -102,6 +102,8 @@ bool DisplayServerAndroid::has_feature(DisplayServerEnums::Feature p_feature) co
 			return true;
 		case DisplayServerEnums::FEATURE_ACCESSIBILITY_SCREEN_READER:
 			return AccessibilityServer::get_singleton()->is_supported();
+		case DisplayServerEnums::FEATURE_NATIVE_TEXT_SELECTION_ACTION_MODE:
+			return true;
 		default:
 			return false;
 	}
@@ -109,6 +111,46 @@ bool DisplayServerAndroid::has_feature(DisplayServerEnums::Feature p_feature) co
 
 String DisplayServerAndroid::get_name() const {
 	return "Android";
+}
+
+void DisplayServerAndroid::native_text_selection_action_mode_show(const Callable &p_callback, const Rect2i &p_rect, bool p_editable, bool p_has_selection, bool p_clipboard_has_text, bool p_can_select_all, bool p_secret) {
+	native_text_selection_action_callback = p_callback;
+	OS_Android *os = OS_Android::get_singleton();
+	ERR_FAIL_NULL(os);
+	GodotIOJavaWrapper *godot_io_java = os->get_godot_io_java();
+	ERR_FAIL_NULL(godot_io_java);
+	godot_io_java->show_text_selection_action_mode(p_rect, p_editable, p_has_selection, p_clipboard_has_text, p_can_select_all, p_secret);
+}
+
+void DisplayServerAndroid::native_text_selection_action_mode_update(const Rect2i &p_rect, bool p_editable, bool p_has_selection, bool p_clipboard_has_text, bool p_can_select_all, bool p_secret) {
+	OS_Android *os = OS_Android::get_singleton();
+	ERR_FAIL_NULL(os);
+	GodotIOJavaWrapper *godot_io_java = os->get_godot_io_java();
+	ERR_FAIL_NULL(godot_io_java);
+	godot_io_java->update_text_selection_action_mode(p_rect, p_editable, p_has_selection, p_clipboard_has_text, p_can_select_all, p_secret);
+}
+
+void DisplayServerAndroid::native_text_selection_action_mode_hide() {
+	native_text_selection_action_callback = Callable();
+	OS_Android *os = OS_Android::get_singleton();
+	ERR_FAIL_NULL(os);
+	GodotIOJavaWrapper *godot_io_java = os->get_godot_io_java();
+	ERR_FAIL_NULL(godot_io_java);
+	godot_io_java->hide_text_selection_action_mode();
+}
+
+void DisplayServerAndroid::emit_native_text_selection_action(int p_action) {
+	if (native_text_selection_action_callback.is_valid()) {
+		native_text_selection_action_callback.call_deferred(p_action);
+	}
+}
+
+void DisplayServerAndroid::emit_native_text_selection_action_mode_closed() {
+	Callable callback = native_text_selection_action_callback;
+	native_text_selection_action_callback = Callable();
+	if (callback.is_valid()) {
+		callback.call_deferred(DisplayServerEnums::NATIVE_TEXT_SELECTION_ACTION_CLOSED);
+	}
 }
 
 int DisplayServerAndroid::accessibility_should_increase_contrast() const {
