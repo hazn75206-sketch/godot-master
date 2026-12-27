@@ -2827,7 +2827,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		// Editor and project manager cannot run with rendering in a separate thread (they will crash on startup).
 		separate_thread_render = 0;
 	}
-#if !defined(THREADS_ENABLED)
+#if defined(ANDROID_ENABLED) || !defined(THREADS_ENABLED)
 	separate_thread_render = 0;
 #endif
 	OS::get_singleton()->_separate_thread_render = separate_thread_render;

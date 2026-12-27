@@ -3933,6 +3933,23 @@ Rect2 Tree::_get_content_rect() const {
 	return content_rect.grow_individual(0, 0, -offset.x, -offset.y);
 }
 
+void Tree::_reset_touch_long_press() {
+	touch_long_press_armed = false;
+	touch_long_press_dragging = false;
+	touch_long_press_index = -1;
+}
+
+void Tree::set_touch_long_press_drag_enabled(bool p_enabled) {
+	touch_long_press_drag_enabled = p_enabled;
+	if (!p_enabled) {
+		_reset_touch_long_press();
+	}
+}
+
+bool Tree::is_touch_long_press_drag_enabled() const {
+	return touch_long_press_drag_enabled;
+}
+
 void Tree::gui_input(const Ref<InputEvent> &p_event) {
 	ERR_FAIL_COND(p_event.is_null());
 
@@ -3942,6 +3959,56 @@ void Tree::gui_input(const Ref<InputEvent> &p_event) {
 		Ref<InputEventScreenDrag> drag = p_event;
 		if (touch.is_valid() || drag.is_valid()) {
 			using_native_touch = true;
+		}
+	}
+
+	if (using_native_touch && touch_long_press_drag_enabled) {
+		Ref<InputEventMouseButton> emulated_mb = p_event;
+		if (emulated_mb.is_valid() && emulated_mb->get_device() == InputEvent::DEVICE_ID_EMULATION && touch_long_press_armed) {
+			if (emulated_mb->get_button_index() == MouseButton::RIGHT ||
+					(emulated_mb->get_button_index() == MouseButton::LEFT && !emulated_mb->is_pressed())) {
+				return;
+			}
+		}
+
+		Ref<InputEventScreenTouch> touch = p_event;
+		if (touch.is_valid() && touch->get_device() != InputEvent::DEVICE_ID_EMULATION) {
+			if (touch->is_pressed() && touch->is_long_press() && !touch_long_press_armed) {
+				touch_long_press_armed = true;
+				touch_long_press_dragging = false;
+				touch_long_press_index = touch->get_index();
+				drag_touching = false;
+				drag_touching_deaccel = false;
+				drag_speed = 0.0f;
+				set_process_internal(false);
+				return;
+			}
+
+			if (touch->is_pressed() && !touch->is_long_press() && !touch_long_press_armed) {
+				drag_touching = true;
+				drag_touching_deaccel = false;
+				drag_speed = 0.0f;
+				drag_accum = 0.0f;
+				drag_from = v_scroll->get_value();
+				set_process_internal(true);
+				return;
+			}
+
+			if (!touch->is_pressed() && touch_long_press_armed && touch->get_index() == touch_long_press_index) {
+				const bool was_dragging = touch_long_press_dragging;
+				const bool canceled = touch->is_canceled();
+				const Point2 pos = touch->get_position();
+				_reset_touch_long_press();
+
+				if (!was_dragging && !canceled) {
+					if (get_item_at_position(pos)) {
+						emit_signal(SNAME("item_mouse_selected"), pos, MouseButton::RIGHT);
+					} else {
+						emit_signal(SNAME("empty_clicked"), pos, MouseButton::RIGHT);
+					}
+				}
+				return;
+			}
 		}
 	}
 
@@ -5301,6 +5368,7 @@ void Tree::_notification(int p_what) {
 		case NOTIFICATION_VISIBILITY_CHANGED: {
 			if (!is_visible()) {
 				drag_touching = false;
+				_reset_touch_long_press();
 				popup_editor->hide();
 			}
 		} break;
@@ -7286,7 +7354,6 @@ int Tree::get_drop_section_at_position(const Point2 &p_pos) const {
 
 bool Tree::can_drop_data(const Point2 &p_point, const Variant &p_data) const {
 	if (drag_touching) {
-		// Disable data drag & drop when touch dragging.
 		return false;
 	}
 
@@ -7295,11 +7362,17 @@ bool Tree::can_drop_data(const Point2 &p_point, const Variant &p_data) const {
 
 Variant Tree::get_drag_data(const Point2 &p_point) {
 	if (drag_touching) {
-		// Disable data drag & drop when touch dragging.
+		return Variant();
+	}
+	if (using_native_touch && touch_long_press_drag_enabled && !touch_long_press_armed) {
 		return Variant();
 	}
 	dragging_within_self = true;
-	return Control::get_drag_data(p_point);
+	Variant drag_data = Control::get_drag_data(p_point);
+	if (touch_long_press_armed && drag_data.get_type() != Variant::NIL) {
+		touch_long_press_dragging = true;
+	}
+	return drag_data;
 }
 
 TreeItem *Tree::get_item_at_position(const Point2 &p_pos) const {

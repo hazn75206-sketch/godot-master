@@ -416,9 +416,13 @@ Error ProjectOperations::edit_existing_project_settings(const HashMap<String, Va
 }
 
 String ProjectOperations::get_default_project_path() {
-	const String path = EDITOR_GET("_default_project_path");
-	if (path.is_empty()) {
-		return OS::get_singleton()->has_environment("HOME") ? OS::get_singleton()->get_environment("HOME") : OS::get_singleton()->get_system_dir(OS::SYSTEM_DIR_DOCUMENTS);
+	String path = EDITOR_GET("_default_project_path");
+	if (path.is_empty() || path == "<null>" || !path.is_absolute_path()) {
+#ifdef ANDROID_ENABLED
+		path = OS::get_singleton()->get_system_dir(OS::SYSTEM_DIR_DOCUMENTS, true);
+#else
+		path = OS::get_singleton()->has_environment("HOME") ? OS::get_singleton()->get_environment("HOME") : OS::get_singleton()->get_system_dir(OS::SYSTEM_DIR_DOCUMENTS);
+#endif
 	}
 	return path;
 }

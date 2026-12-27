@@ -793,6 +793,12 @@ private:
 	bool allow_rmb_select = false;
 	bool scrolling = false;
 	bool using_native_touch = true;
+	bool touch_long_press_drag_enabled = false;
+	bool touch_long_press_armed = false;
+	bool touch_long_press_dragging = false;
+	int touch_long_press_index = -1;
+
+	void _reset_touch_long_press();
 
 	ScrollHintMode scroll_hint_mode = SCROLL_HINT_MODE_DISABLED;
 	bool tile_scroll_hint = false;
@@ -984,6 +990,9 @@ public:
 
 	void set_allow_rmb_select(bool p_allow);
 	bool get_allow_rmb_select() const;
+
+	void set_touch_long_press_drag_enabled(bool p_enabled);
+	bool is_touch_long_press_drag_enabled() const;
 
 	void set_allow_reselect(bool p_allow);
 	bool get_allow_reselect() const;

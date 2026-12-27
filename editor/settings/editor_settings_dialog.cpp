@@ -262,7 +262,13 @@ void EditorSettingsDialog::set_current_section(const String &p_section) {
 }
 
 void EditorSettingsDialog::_undo_redo_callback(void *p_self, const String &p_name) {
-	EditorNode::get_log()->add_message(p_name, EditorLog::MSG_TYPE_EDITOR);
+	if (!EditorNode::get_singleton()) {
+		return;
+	}
+	EditorLog *log = EditorNode::get_log();
+	if (log) {
+		log->add_message(p_name, EditorLog::MSG_TYPE_EDITOR);
+	}
 }
 
 void EditorSettingsDialog::_create_setting_override(const String &p_setting, const Variant p_value) {
@@ -272,8 +278,9 @@ void EditorSettingsDialog::_create_setting_override(const String &p_setting, con
 	if (is_visible() && p_setting.begins_with(inspector->get_current_section())) {
 		inspector->get_inspector()->update_tree();
 	}
-	if (ProjectSettingsEditor::get_singleton()->is_visible()) {
-		ProjectSettingsEditor::get_singleton()->get_inspector()->update_category_list();
+	ProjectSettingsEditor *project_settings_editor = ProjectSettingsEditor::get_singleton();
+	if (project_settings_editor && project_settings_editor->is_visible()) {
+		project_settings_editor->get_inspector()->update_category_list();
 	}
 }
 
@@ -281,13 +288,17 @@ void EditorSettingsDialog::_remove_setting_override(const String &p_setting) {
 	ProjectSettings::get_singleton()->set_editor_setting_override(p_setting, Variant());
 	ProjectSettings::get_singleton()->save();
 	EditorSettings::get_singleton()->mark_setting_changed(p_setting);
-	EditorNode::get_singleton()->notify_settings_overrides_changed();
+	EditorNode *editor_node = EditorNode::get_singleton();
+	if (editor_node) {
+		editor_node->notify_settings_overrides_changed();
+	}
 
 	if (is_visible() && p_setting.begins_with(inspector->get_current_section())) {
 		inspector->get_inspector()->update_tree();
 	}
-	if (ProjectSettingsEditor::get_singleton()->is_visible()) {
-		ProjectSettingsEditor::get_singleton()->get_inspector()->update_category_list();
+	ProjectSettingsEditor *project_settings_editor = ProjectSettingsEditor::get_singleton();
+	if (project_settings_editor && project_settings_editor->is_visible()) {
+		project_settings_editor->get_inspector()->update_category_list();
 	}
 }
 
