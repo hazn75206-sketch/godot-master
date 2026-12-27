@@ -255,7 +255,7 @@ void _journal_locked(const String &p_event, const String &p_details) {
 	if (!s.initialized || s.shutting_down) {
 		return;
 	}
-	const uint64_t elapsed_ms = OS::get_ticks_msec() - s.start_ms;
+	const uint64_t elapsed_ms = OS::get_singleton()->get_ticks_msec() - s.start_ms;
 	const uint64_t frames = Engine::get_singleton() ? Engine::get_singleton()->get_process_frames() : 0;
 	String normalized_event = _one_line(p_event);
 	if (normalized_event.is_empty()) {
@@ -661,7 +661,7 @@ void EditorDiagnostics::initialize(const String &p_mode) {
 	s.mode = p_mode.is_empty() ? "editor" : p_mode;
 	s.version = String(VERSION_FULL_BUILD);
 	s.pid = OS::get_singleton()->get_process_id();
-	s.start_ms = OS::get_ticks_msec();
+	s.start_ms = OS::get_singleton()->get_ticks_msec();
 	s.journal_dropped = 0;
 	s.journal_entries.clear();
 
