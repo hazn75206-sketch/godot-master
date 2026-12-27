@@ -133,7 +133,7 @@ internal class GodotTextSelectionActionMode(private val godot: Godot) : ActionMo
 				return@runOnHostThread
 			}
 			val newMode = view.startActionMode(this, ActionMode.TYPE_FLOATING)
-				?: godot.activity?.window?.decorView?.startActionMode(this, ActionMode.TYPE_FLOATING)
+				?: godot.getActivity()?.window?.decorView?.startActionMode(this, ActionMode.TYPE_FLOATING)
 			if (newMode == null) {
 				GodotLib.onTextSelectionActionModeClosed()
 				return@runOnHostThread
