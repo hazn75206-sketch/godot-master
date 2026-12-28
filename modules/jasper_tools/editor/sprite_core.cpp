@@ -14,6 +14,7 @@ namespace jasper_tools {
 
 namespace ase = pixelart::aseprite;
 namespace draw = pixelart::draw;
+namespace jpixel = jasperengine::pixelart;
 using pixelart::IntRect;
 using pixelart::PixelProblem;
 using pixelart::PixelRgba;
@@ -92,7 +93,7 @@ bool spriteApplyOps(draw::SpriteDoc &r_sprite, const nlohmann::json &p_request, 
 	}
 	draw::SpriteDoc working = r_sprite;
 	draw::EditEnv env;
-	env.loadPalette = [](const std::string &, pixelart::Palette &, PixelProblem &p_problem) {
+	env.loadPalette = [](const std::string &, jpixel::Palette &, PixelProblem &p_problem) {
 		p_problem = { "not_found", "asset", "palette assets are not available in this build", "pass colours directly" };
 		return false;
 	};

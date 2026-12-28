@@ -94,8 +94,8 @@ Variant _json_result(const nlohmann::json &p_json, const String &p_summary = Str
 	content.append(Dictionary{ { "type", "text" }, { "text", _gstr(p_json.dump(2)) } });
 	ret["content"] = content;
 	const String text = _gstr(p_json.dump());
-	Variant parsed;
-	if (JSON::parse(text, parsed) == OK) {
+	Variant parsed = JSON::parse_string(text);
+	if (parsed.get_type() != Variant::NIL) {
 		ret["structuredContent"] = parsed;
 	}
 	ret["isError"] = false;
@@ -113,8 +113,7 @@ Variant _error_result(const pixelart::PixelProblem &p_problem, int p_op_index = 
 	}
 	Dictionary ret;
 	ret["content"] = Array{ Dictionary{ { "type", "text" }, { "text", message } }, Dictionary{ { "type", "text" }, { "text", _gstr(error.dump(2)) } } };
-	Variant parsed_error;
-	JSON::parse(_gstr(error.dump()), parsed_error);
+	Variant parsed_error = JSON::parse_string(_gstr(error.dump()));
 	ret["structuredContent"] = Dictionary{ { "error", parsed_error } };
 	ret["isError"] = true;
 	return ret;
@@ -203,7 +202,7 @@ Variant _tool_sprite_create(const Dictionary &p_args) {
 	}
 	nlohmann::json result = spriteInfoJson(sprite);
 	result["path"] = _str(_resolve_project_path(path_arg));
-	return _json_result(result, "Sprite dibuat: " + path_arg);
+	return _json_result(result, String("Sprite dibuat: ") + path_arg);
 }
 
 Variant _tool_sprite_info(const Dictionary &p_args) {
@@ -228,7 +227,7 @@ Variant _tool_sprite_read_pixels(const Dictionary &p_args) {
 	if (!spriteRead(_fs_path(path_arg), sprite, problem, false)) {
 		return _error_result(problem);
 	}
-	const int frame = Clamp(int(p_args.get("frame", 1)), 1, MAX(1, sprite.doc.frameCount())) - 1;
+	const int frame = CLAMP(int(p_args.get("frame", 1)), 1, MAX(1, sprite.doc.frameCount())) - 1;
 	const int layer = int(p_args.get("layer", -1));
 	pixelart::IntRect rect{ 0, 0, 0, 0 };
 	if (p_args.has("rect")) {
@@ -288,7 +287,7 @@ Variant _tool_sprite_edit(const Dictionary &p_args) {
 	nlohmann::json result = editResultJson(edit);
 	result["dry_run"] = dry_run;
 	result["saved"] = !dry_run;
-	return _json_result(result, editResultJson(edit).dump());
+	return _json_result(result, _gstr(editResultJson(edit).dump()));
 }
 
 Variant _tool_sprite_render(const Dictionary &p_args) {
@@ -298,12 +297,12 @@ Variant _tool_sprite_render(const Dictionary &p_args) {
 	if (!spriteRead(_fs_path(path_arg), sprite, problem, false)) {
 		return _error_result(problem);
 	}
-	int frame = Clamp(int(p_args.get("frame", 1)), 1, MAX(1, sprite.doc.frameCount())) - 1;
+	int frame = CLAMP(int(p_args.get("frame", 1)), 1, MAX(1, sprite.doc.frameCount())) - 1;
 	pixelart::PixelImage image = _render_for_frame(sprite, frame);
 	if (image.empty()) {
 		return mcp_tool_ret_error("frame kosong atau di luar jangkauan");
 	}
-	const int scale = Clamp(int(p_args.get("scale", 8)), 1, 32);
+	const int scale = CLAMP(int(p_args.get("scale", 8)), 1, 32);
 	pixelart::PixelImage scaled = image;
 	if (scale > 1) {
 		scaled = pixelart::PixelImage(image.width() * scale, image.height() * scale);

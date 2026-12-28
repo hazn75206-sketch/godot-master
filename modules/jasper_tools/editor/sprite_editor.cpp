@@ -21,6 +21,7 @@
 
 namespace {
 namespace ase = jasperengine::editor::pixelart::aseprite;
+namespace jpixel = jasperengine::pixelart;
 namespace draw = jasperengine::editor::pixelart::draw;
 using pixelart::PixelImage;
 using pixelart::PixelProblem;
@@ -51,14 +52,14 @@ int nearest_palette_index(const ase::Document &p_doc, const Color &p_color) {
 	if (p_doc.palette.empty()) {
 		return 0;
 	}
-	std::vector<pixelart::Rgba8> colors;
+	std::vector<jpixel::Rgba8> colors;
 	colors.reserve(p_doc.palette.size());
 	for (const ase::PaletteEntry &entry : p_doc.palette) {
 		colors.push_back({ entry.color[0], entry.color[1], entry.color[2], entry.color[3] });
 	}
 	colors[std::min<size_t>(p_doc.transparentIndex, colors.size() - 1)].a = 0;
-	pixelart::PaletteMatcher matcher(colors, pixelart::ColorMetric::OkLab);
-	const pixelart::Rgba8 ink{ static_cast<uint8_t>(p_color.get_r8()), static_cast<uint8_t>(p_color.get_g8()), static_cast<uint8_t>(p_color.get_b8()), 255 };
+	jpixel::PaletteMatcher matcher(colors, jpixel::ColorMetric::OkLab);
+	const jpixel::Rgba8 ink{ static_cast<uint8_t>(p_color.get_r8()), static_cast<uint8_t>(p_color.get_g8()), static_cast<uint8_t>(p_color.get_b8()), 255 };
 	const int index = matcher.nearestUncached(ink).first;
 	return std::max(0, index);
 }
@@ -119,11 +120,11 @@ void JasperSpriteCanvas::_draw_canvas() {
 		const Color grid_color(1, 1, 1, 0.12f);
 		for (int x = 0; x <= tex_w; x++) {
 			const float px = target.position.x + x * zoom;
-			draw_line(Vector2(px, target.position.y), Vector2(px, target.end.y), grid_color, 1.0f);
+			draw_line(Vector2(px, target.position.y), Vector2(px, target.get_end().y), grid_color, 1.0f);
 		}
 		for (int y = 0; y <= tex_h; y++) {
 			const float py = target.position.y + y * zoom;
-			draw_line(Vector2(target.position.x, py), Vector2(target.end.x, py), grid_color, 1.0f);
+			draw_line(Vector2(target.position.x, py), Vector2(target.get_end().x, py), grid_color, 1.0f);
 		}
 	}
 }
@@ -140,18 +141,19 @@ void JasperSpriteCanvas::gui_input(const Ref<InputEvent> &p_event) {
 		return;
 	}
 	const float zoom = std::max(1.0f, editor->get_zoom());
-	if (Ref<InputEventMouseButton> mb = p_event) {
-		if (mb->get_button_index() == MOUSE_BUTTON_WHEEL_UP && mb->is_pressed()) {
+	Ref<InputEventMouseButton> mb = p_event;
+	if (mb.is_valid()) {
+		if (mb->get_button_index() == MouseButton::WHEEL_UP && mb->is_pressed()) {
 			editor->set_zoom_value(std::min(64.0f, zoom * 1.25f));
 			accept_event();
 			return;
 		}
-		if (mb->get_button_index() == MOUSE_BUTTON_WHEEL_DOWN && mb->is_pressed()) {
+		if (mb->get_button_index() == MouseButton::WHEEL_DOWN && mb->is_pressed()) {
 			editor->set_zoom_value(std::max(1.0f, zoom / 1.25f));
 			accept_event();
 			return;
 		}
-		if (mb->get_button_index() != MOUSE_BUTTON_LEFT) {
+		if (mb->get_button_index() != MouseButton::LEFT) {
 			return;
 		}
 		int x = 0;
@@ -178,7 +180,10 @@ void JasperSpriteCanvas::gui_input(const Ref<InputEvent> &p_event) {
 		} else {
 			painting = false;
 		}
-	} else if (Ref<InputEventMouseMotion> mm = p_event) {
+		return;
+	}
+	Ref<InputEventMouseMotion> mm = p_event;
+	if (mm.is_valid()) {
 		if (!painting) {
 			return;
 		}
@@ -196,8 +201,6 @@ void JasperSpriteCanvas::gui_input(const Ref<InputEvent> &p_event) {
 }
 
 // ----------------------------------------------------------------- Editor
-
-void JasperSpriteEditor::_bind_methods() {}
 
 JasperSpriteEditor::JasperSpriteEditor() {
 	set_title("Sprite Editor");
@@ -742,8 +745,6 @@ void JasperSpriteEditor::_notification(int p_what) {
 }
 
 // ----------------------------------------------------------------- Plugin
-
-void JasperSpriteEditorPlugin::_bind_methods() {}
 
 JasperSpriteEditorPlugin::JasperSpriteEditorPlugin() {}
 

@@ -4,6 +4,9 @@
 #ifdef TOOLS_ENABLED
 
 #include "core/object/object.h"
+#include "core/object/callable_mp.h"
+#include "core/input/input_event.h"
+#include "core/input/input_enums.h"
 #include "editor/plugins/editor_plugin.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/control.h"
