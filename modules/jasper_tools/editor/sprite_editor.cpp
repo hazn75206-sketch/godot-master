@@ -68,15 +68,65 @@ int nearest_palette_index(const ase::Document &p_doc, const Color &p_color) {
 
 // ----------------------------------------------------------------- Canvas
 
+namespace {
+constexpr float kMinZoom = 0.05f;
+constexpr float kMaxZoom = 64.0f;
+constexpr float kZoomStep = 1.25f;
+constexpr float kFitPadding = 24.0f;
+constexpr float kGridMinZoom = 8.0f;
+} // namespace
+
+JasperSpriteCanvas::JasperSpriteCanvas() {
+	set_texture_filter(TEXTURE_FILTER_NEAREST);
+	set_texture_repeat(TEXTURE_REPEAT_ENABLED);
+	set_mouse_filter(MOUSE_FILTER_STOP);
+	set_focus_mode(FOCUS_ALL);
+	_ensure_checker_texture();
+}
+
 void JasperSpriteCanvas::_notification(int p_what) {
 	if (p_what == NOTIFICATION_RESIZED) {
-		queue_redraw();
+		const Vector2 new_size = get_size();
+		if (tex_w > 0 && tex_h > 0) {
+			if (fit_mode || fit_pending) {
+				fit_to_view();
+			} else if (has_view && last_viewport_size.x > 1.0f && last_viewport_size.y > 1.0f) {
+				view_origin = (view_origin + (new_size - last_viewport_size) * 0.5f).round();
+				queue_redraw();
+			}
+			has_view = true;
+		}
+		last_viewport_size = new_size;
 	} else if (p_what == NOTIFICATION_DRAW) {
 		_draw_canvas();
 	}
 }
 
-void JasperSpriteCanvas::set_pixels(const PixelImage &p_image) {
+void JasperSpriteCanvas::_ensure_checker_texture() {
+	if (checker_texture.is_valid()) {
+		return;
+	}
+	const int cell = 8;
+	const int size = cell * 2;
+	Vector<uint8_t> data;
+	data.resize(size * size * 4);
+	uint8_t *out = data.ptrw();
+	for (int y = 0; y < size; y++) {
+		for (int x = 0; x < size; x++) {
+			const bool light = (((x / cell) + (y / cell)) & 1) != 0;
+			const uint8_t base = light ? 92 : 68;
+			const size_t at = static_cast<size_t>(y * size + x) * 4;
+			out[at] = base;
+			out[at + 1] = base;
+			out[at + 2] = static_cast<uint8_t>(base + 6);
+			out[at + 3] = 255;
+		}
+	}
+	Ref<Image> image = Image::create_from_data(size, size, false, Image::FORMAT_RGBA8, data);
+	checker_texture = ImageTexture::create_from_image(image);
+}
+
+void JasperSpriteCanvas::_update_texture(const PixelImage &p_image) {
 	tex_w = p_image.width();
 	tex_h = p_image.height();
 	if (p_image.empty()) {
@@ -89,7 +139,16 @@ void JasperSpriteCanvas::set_pixels(const PixelImage &p_image) {
 	std::memcpy(pixels.ptrw(), p_image.pixels().data(), p_image.pixels().size());
 	Ref<Image> image = Image::create_from_data(p_image.width(), p_image.height(), false, Image::FORMAT_RGBA8, pixels);
 	texture = ImageTexture::create_from_image(image);
-	queue_redraw();
+	if (fit_mode || fit_pending || !has_view) {
+		fit_pending = true;
+		fit_to_view();
+	} else {
+		queue_redraw();
+	}
+}
+
+void JasperSpriteCanvas::set_pixels(const PixelImage &p_image) {
+	_update_texture(p_image);
 }
 
 void JasperSpriteCanvas::refresh() {
@@ -99,12 +158,81 @@ void JasperSpriteCanvas::refresh() {
 	int w = 0;
 	int h = 0;
 	Ref<ImageTexture> tex = editor->render_texture(w, h);
-	texture = tex;
 	tex_w = w;
 	tex_h = h;
-	const float zoom = std::max(1.0f, editor->get_zoom());
-	set_custom_minimum_size(Vector2(w * zoom + 32.0f, h * zoom + 32.0f));
+	texture = tex;
+	if (tex.is_null() || tex_w <= 0 || tex_h <= 0) {
+		queue_redraw();
+		return;
+	}
+	if (fit_mode || fit_pending || !has_view) {
+		fit_pending = true;
+		fit_to_view();
+	} else {
+		queue_redraw();
+	}
+}
+
+void JasperSpriteCanvas::fit_to_view() {
+	fit_mode = true;
+	if (tex_w <= 0 || tex_h <= 0) {
+		fit_pending = true;
+		return;
+	}
+	const Vector2 view_size = get_size();
+	if (view_size.x <= 1.0f || view_size.y <= 1.0f) {
+		fit_pending = true;
+		return;
+	}
+	Vector2 available = view_size - Vector2(kFitPadding * 2.0f, kFitPadding * 2.0f);
+	if (available.x <= 1.0f || available.y <= 1.0f) {
+		available = view_size;
+	}
+	const float fit_zoom = MIN(available.x / static_cast<float>(tex_w), available.y / static_cast<float>(tex_h));
+	zoom = CLAMP(fit_zoom, kMinZoom, kMaxZoom);
+	view_origin = ((view_size - Vector2(tex_w, tex_h) * zoom) * 0.5f).round();
+	fit_pending = false;
+	has_view = true;
 	queue_redraw();
+}
+
+Rect2 JasperSpriteCanvas::get_image_rect() const {
+	return Rect2(view_origin, Vector2(tex_w, tex_h) * zoom);
+}
+
+void JasperSpriteCanvas::_zoom_at(const Vector2 &p_pivot, float p_zoom) {
+	if (tex_w <= 0 || tex_h <= 0 || !has_view || zoom <= 0.0f) {
+		return;
+	}
+	const Vector2 anchor = (p_pivot - view_origin) / zoom;
+	zoom = CLAMP(p_zoom, kMinZoom, kMaxZoom);
+	view_origin = (p_pivot - anchor * zoom).round();
+	fit_mode = false;
+	fit_pending = false;
+	queue_redraw();
+}
+
+void JasperSpriteCanvas::set_zoom_value(float p_zoom) {
+	_zoom_at(get_size() * 0.5f, p_zoom);
+}
+
+void JasperSpriteCanvas::zoom_by(float p_factor) {
+	_zoom_at(get_size() * 0.5f, zoom * p_factor);
+}
+
+bool JasperSpriteCanvas::_screen_to_pixel(const Vector2 &p_screen, int &r_x, int &r_y) const {
+	if (tex_w <= 0 || tex_h <= 0 || zoom <= 0.0f) {
+		return false;
+	}
+	const Vector2 image_pos = (p_screen - view_origin) / zoom;
+	const int x = static_cast<int>(std::floor(image_pos.x));
+	const int y = static_cast<int>(std::floor(image_pos.y));
+	if (x < 0 || y < 0 || x >= tex_w || y >= tex_h) {
+		return false;
+	}
+	r_x = x;
+	r_y = y;
+	return true;
 }
 
 void JasperSpriteCanvas::_draw_canvas() {
@@ -112,93 +240,130 @@ void JasperSpriteCanvas::_draw_canvas() {
 	if (!editor || texture.is_null() || tex_w <= 0 || tex_h <= 0) {
 		return;
 	}
-	const float zoom = std::max(1.0f, editor->get_zoom());
-	const Rect2 target(Vector2(16.0f, 16.0f), Vector2(tex_w * zoom, tex_h * zoom));
-	draw_rect(target.grow(1.0f), Color(0.04f, 0.04f, 0.05f));
-	texture->set_size_override(Vector2i(tex_w, tex_h));
-	draw_texture_rect(texture, target, false);
-	if (zoom >= 8.0f) {
-		const Color grid_color(1, 1, 1, 0.12f);
-		for (int x = 0; x <= tex_w; x++) {
-			const float px = target.position.x + x * zoom;
-			draw_line(Vector2(px, target.position.y), Vector2(px, target.get_end().y), grid_color, 1.0f);
-		}
-		for (int y = 0; y <= tex_h; y++) {
-			const float py = target.position.y + y * zoom;
-			draw_line(Vector2(target.position.x, py), Vector2(target.get_end().x, py), grid_color, 1.0f);
-		}
+	_ensure_checker_texture();
+	const Rect2 image_rect = get_image_rect();
+	draw_rect(image_rect.grow(1.0f), Color(0.04f, 0.04f, 0.05f));
+	if (checker_texture.is_valid()) {
+		draw_texture_rect(checker_texture, image_rect, true);
 	}
-}
-
-static bool canvas_point_to_pixel(JasperSpriteCanvas *p_canvas, const Vector2 &p_pos, float p_zoom, int &r_x, int &r_y) {
-	const Vector2 local = (p_pos - Vector2(16.0f, 16.0f)) / std::max(1.0f, p_zoom);
-	r_x = static_cast<int>(std::floor(local.x));
-	r_y = static_cast<int>(std::floor(local.y));
-	return r_x >= 0 && r_y >= 0;
+	draw_texture_rect(texture, image_rect, false);
+	if (zoom < kGridMinZoom) {
+		return;
+	}
+	const Rect2 visible = image_rect.intersect(Rect2(Vector2(), get_size()));
+	if (visible.size.x <= 0.0f || visible.size.y <= 0.0f) {
+		return;
+	}
+	const Color grid_color(1.0f, 1.0f, 1.0f, 0.16f);
+	const float left = image_rect.position.x;
+	const float top = image_rect.position.y;
+	const int first_x = MAX(0, static_cast<int>(std::floor((visible.position.x - left) / zoom)));
+	const int last_x = MIN(tex_w, static_cast<int>(std::ceil((visible.get_end().x - left) / zoom)));
+	for (int x = first_x; x <= last_x; x++) {
+		const float px = std::floor(left + x * zoom);
+		if (px < visible.position.x || px > visible.get_end().x) {
+			continue;
+		}
+		draw_rect(Rect2(px, visible.position.y, 1.0f, visible.size.y), grid_color);
+	}
+	const int first_y = MAX(0, static_cast<int>(std::floor((visible.position.y - top) / zoom)));
+	const int last_y = MIN(tex_h, static_cast<int>(std::ceil((visible.get_end().y - top) / zoom)));
+	for (int y = first_y; y <= last_y; y++) {
+		const float py = std::floor(top + y * zoom);
+		if (py < visible.position.y || py > visible.get_end().y) {
+			continue;
+		}
+		draw_rect(Rect2(visible.position.x, py, visible.size.x, 1.0f), grid_color);
+	}
 }
 
 void JasperSpriteCanvas::gui_input(const Ref<InputEvent> &p_event) {
 	if (!editor) {
 		return;
 	}
-	const float zoom = std::max(1.0f, editor->get_zoom());
 	Ref<InputEventMouseButton> mb = p_event;
 	if (mb.is_valid()) {
+		const Vector2 pos = mb->get_position();
+		if (mb->get_button_index() == MouseButton::MIDDLE) {
+			if (mb->is_pressed()) {
+				panning = true;
+				painting = false;
+				pan_last = pos;
+				fit_mode = false;
+			} else {
+				panning = false;
+			}
+			accept_event();
+			return;
+		}
 		if (mb->get_button_index() == MouseButton::WHEEL_UP && mb->is_pressed()) {
-			editor->set_zoom_value(std::min(64.0f, zoom * 1.25f));
+			_zoom_at(pos, zoom * kZoomStep);
 			accept_event();
 			return;
 		}
 		if (mb->get_button_index() == MouseButton::WHEEL_DOWN && mb->is_pressed()) {
-			editor->set_zoom_value(std::max(1.0f, zoom / 1.25f));
+			_zoom_at(pos, zoom / kZoomStep);
 			accept_event();
 			return;
 		}
 		if (mb->get_button_index() != MouseButton::LEFT) {
 			return;
 		}
-		int x = 0;
-		int y = 0;
-		if (!canvas_point_to_pixel(this, mb->get_position(), zoom, x, y)) {
+		if (!mb->is_pressed()) {
 			painting = false;
-			return;
-		}
-		if (mb->is_pressed()) {
-			const int tool = editor->get_tool();
-			if (tool == 3) {
-				editor->pick_color_at(x, y);
-				painting = false;
-				accept_event();
-				return;
-			}
-			painting = true;
-			if (tool == 0 || tool == 1) {
-				editor->apply_pixel_at(x, y, tool == 1, true);
-			} else if (tool == 2) {
-				editor->apply_bucket_at(x, y, true);
-			}
-			accept_event();
-		} else {
-			painting = false;
-		}
-		return;
-	}
-	Ref<InputEventMouseMotion> mm = p_event;
-	if (mm.is_valid()) {
-		if (!painting) {
 			return;
 		}
 		int x = 0;
 		int y = 0;
-		if (!canvas_point_to_pixel(this, mm->get_position(), zoom, x, y)) {
+		if (!_screen_to_pixel(pos, x, y)) {
+			painting = false;
 			return;
 		}
 		const int tool = editor->get_tool();
+		if (tool == 3) {
+			editor->pick_color_at(x, y);
+			painting = false;
+			accept_event();
+			return;
+		}
+		if (tool == 2) {
+			editor->apply_bucket_at(x, y, true);
+			painting = false;
+			accept_event();
+			return;
+		}
 		if (tool == 0 || tool == 1) {
-			editor->apply_pixel_at(x, y, tool == 1, false);
+			painting = true;
+			editor->apply_pixel_at(x, y, tool == 1, true);
 		}
 		accept_event();
+		return;
 	}
+	Ref<InputEventMouseMotion> mm = p_event;
+	if (!mm.is_valid()) {
+		return;
+	}
+	const Vector2 pos = mm->get_position();
+	if (panning) {
+		view_origin = (view_origin + (pos - pan_last)).round();
+		pan_last = pos;
+		queue_redraw();
+		accept_event();
+		return;
+	}
+	if (!painting) {
+		return;
+	}
+	int x = 0;
+	int y = 0;
+	if (!_screen_to_pixel(pos, x, y)) {
+		return;
+	}
+	const int tool = editor->get_tool();
+	if (tool == 0 || tool == 1) {
+		editor->apply_pixel_at(x, y, tool == 1, false);
+	}
+	accept_event();
 }
 
 // ----------------------------------------------------------------- Editor
@@ -294,6 +459,10 @@ void JasperSpriteEditor::_build_ui() {
 	zoom_out->set_text("-");
 	zoom_out->connect("pressed", callable_mp(this, &JasperSpriteEditor::_on_zoom_out_pressed));
 	toolbar->add_child(zoom_out);
+	Button *fit_button = memnew(Button);
+	fit_button->set_text("Fit");
+	fit_button->connect("pressed", callable_mp(this, &JasperSpriteEditor::_on_fit_to_view_pressed));
+	toolbar->add_child(fit_button);
 
 	title_label = memnew(Label);
 	title_label->set_text("Belum ada sprite");
@@ -308,18 +477,12 @@ void JasperSpriteEditor::_build_ui() {
 	body->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	root->add_child(body);
 
-	scroll = memnew(ScrollContainer);
-	scroll->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	scroll->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_AUTO);
-	scroll->set_vertical_scroll_mode(ScrollContainer::SCROLL_MODE_AUTO);
-	body->add_child(scroll);
-
 	canvas = memnew(JasperSpriteCanvas);
 	canvas->set_editor(this);
 	canvas->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	canvas->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	scroll->add_child(canvas);
+	canvas->set_custom_minimum_size(Vector2(64, 64));
+	body->add_child(canvas);
 
 	status_label = memnew(Label);
 	status_label->set_text("Siap");
@@ -462,12 +625,19 @@ Ref<ImageTexture> JasperSpriteEditor::render_texture(int &r_width, int &r_height
 }
 
 float JasperSpriteEditor::get_image_scale() const {
-	return zoom;
+	return get_zoom();
 }
 
 void JasperSpriteEditor::set_zoom_value(float p_zoom) {
-	zoom = CLAMP(p_zoom, 1.0f, 64.0f);
-	_refresh_canvas();
+	if (canvas) {
+		canvas->set_zoom_value(p_zoom);
+	}
+}
+
+void JasperSpriteEditor::fit_view() {
+	if (canvas) {
+		canvas->fit_to_view();
+	}
 }
 
 void JasperSpriteEditor::refresh_canvas() {
@@ -574,6 +744,7 @@ void JasperSpriteEditor::_open_file(const String &p_path) {
 	redo_stack.clear();
 	_set_status("Dibuka: " + p_path);
 	_refresh_ui();
+	fit_view();
 }
 
 void JasperSpriteEditor::_save_file(const String &p_path) {
@@ -619,6 +790,7 @@ void JasperSpriteEditor::_new_sprite(int p_width, int p_height, const std::strin
 	undo_stack.clear();
 	redo_stack.clear();
 	_refresh_ui();
+	fit_view();
 	_set_status("Sprite baru; gunakan Simpan Sebagai");
 }
 
@@ -711,13 +883,19 @@ void JasperSpriteEditor::_on_add_layer_pressed() {
 }
 
 void JasperSpriteEditor::_on_zoom_in_pressed() {
-	zoom = std::min(64.0f, zoom * 1.25f);
-	_refresh_canvas();
+	if (canvas) {
+		canvas->zoom_by(1.25f);
+	}
 }
 
 void JasperSpriteEditor::_on_zoom_out_pressed() {
-	zoom = std::max(1.0f, zoom / 1.25f);
-	_refresh_canvas();
+	if (canvas) {
+		canvas->zoom_by(1.0f / 1.25f);
+	}
+}
+
+void JasperSpriteEditor::_on_fit_to_view_pressed() {
+	fit_view();
 }
 
 void JasperSpriteEditor::_on_file_selected(const String &p_path) {
@@ -768,6 +946,7 @@ void JasperSpriteEditorPlugin::_toggle_editor() {
 		editor->hide();
 	} else {
 		editor->popup_centered_ratio(0.96);
+		editor->fit_view();
 	}
 }
 

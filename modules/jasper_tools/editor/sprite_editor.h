@@ -14,7 +14,6 @@
 #include "scene/gui/color_picker.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/option_button.h"
-#include "scene/gui/scroll_container.h"
 #include "scene/gui/spin_box.h"
 #include "scene/gui/label.h"
 #include "scene/gui/flow_container.h"
@@ -37,9 +36,23 @@ class JasperSpriteCanvas : public Control {
 
 	JasperSpriteEditor *editor = nullptr;
 	Ref<ImageTexture> texture;
+	Ref<ImageTexture> checker_texture;
 	int tex_w = 0;
 	int tex_h = 0;
 	bool painting = false;
+	bool panning = false;
+	bool fit_mode = true;
+	bool fit_pending = true;
+	bool has_view = false;
+	float zoom = 8.0f;
+	Vector2 view_origin;
+	Vector2 pan_last;
+	Vector2 last_viewport_size;
+
+	void _ensure_checker_texture();
+	void _update_texture(const pixelart::PixelImage &p_image);
+	void _zoom_at(const Vector2 &p_pivot, float p_zoom);
+	bool _screen_to_pixel(const Vector2 &p_screen, int &r_x, int &r_y) const;
 
 protected:
 	static void _bind_methods() {}
@@ -48,9 +61,15 @@ protected:
 	void _draw_canvas();
 
 public:
+	JasperSpriteCanvas();
 	void set_editor(JasperSpriteEditor *p_editor) { editor = p_editor; }
 	void set_pixels(const pixelart::PixelImage &p_image);
 	void refresh();
+	void fit_to_view();
+	float get_zoom() const { return zoom; }
+	void set_zoom_value(float p_zoom);
+	void zoom_by(float p_factor);
+	Rect2 get_image_rect() const;
 };
 
 class JasperSpriteEditor : public AcceptDialog {
@@ -62,7 +81,6 @@ class JasperSpriteEditor : public AcceptDialog {
 	int current_layer = 0;
 	int tool = 0;
 	Color selected_color = Color(1, 1, 1, 1);
-	float zoom = 4.0f;
 	bool dirty = false;
 	bool updating_ui = false;
 
@@ -70,7 +88,6 @@ class JasperSpriteEditor : public AcceptDialog {
 	std::vector<pixelart::draw::SpriteDoc> redo_stack;
 
 	JasperSpriteCanvas *canvas = nullptr;
-	ScrollContainer *scroll = nullptr;
 	OptionButton *tool_option = nullptr;
 	OptionButton *layer_option = nullptr;
 	SpinBox *frame_spin = nullptr;
@@ -111,6 +128,7 @@ class JasperSpriteEditor : public AcceptDialog {
 	void _on_add_layer_pressed();
 	void _on_zoom_in_pressed();
 	void _on_zoom_out_pressed();
+	void _on_fit_to_view_pressed();
 	void _on_file_selected(const String &p_path);
 	void _on_new_confirmed();
 	void _on_window_close_requested();
@@ -130,10 +148,11 @@ public:
 	int get_frame() const { return current_frame; }
 	int get_layer() const { return current_layer; }
 	int get_tool() const { return tool; }
-	float get_zoom() const { return zoom; }
+	float get_zoom() const { return canvas ? canvas->get_zoom() : 1.0f; }
 	float get_image_scale() const;
 	void set_zoom_value(float p_zoom);
 	void refresh_canvas();
+	void fit_view();
 	void begin_stroke();
 	void end_stroke();
 };
