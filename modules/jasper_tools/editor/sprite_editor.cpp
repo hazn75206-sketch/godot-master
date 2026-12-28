@@ -250,7 +250,7 @@ void JasperSpriteCanvas::_draw_canvas() {
 	if (zoom < kGridMinZoom) {
 		return;
 	}
-	const Rect2 visible = image_rect.intersect(Rect2(Vector2(), get_size()));
+	const Rect2 visible = image_rect.intersection(Rect2(Vector2(), get_size()));
 	if (visible.size.x <= 0.0f || visible.size.y <= 0.0f) {
 		return;
 	}
