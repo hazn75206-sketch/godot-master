@@ -53,6 +53,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
+#include "editor/gui/editor_toaster.h"
 #include "editor/inspector/editor_property_name_processor.h"
 #include "editor/run/game_view_plugin.h"
 #include "editor/scene/3d/node_3d_editor_plugin.h"
@@ -789,6 +790,7 @@ void ScriptEditorDebugger::_msg_error(uint64_t p_thread_id, const Array &p_data)
 	} else {
 		error_count++;
 	}
+	_update_error_copy_buttons();
 }
 
 void ScriptEditorDebugger::_msg_servers_function_signature(uint64_t p_thread_id, const Array &p_data) {
@@ -1883,6 +1885,84 @@ void ScriptEditorDebugger::_collapse_errors_list() {
 	}
 }
 
+void ScriptEditorDebugger::_update_error_copy_buttons() {
+	copy_errors_button->set_disabled(error_count <= 0);
+	copy_all_button->set_disabled(error_count + warning_count <= 0);
+}
+
+String ScriptEditorDebugger::_format_error_item(TreeItem *p_item) const {
+	if (!p_item) {
+		return String();
+	}
+	TreeItem *root = error_tree->get_root();
+	if (!root) {
+		return String();
+	}
+	TreeItem *ti = p_item;
+	while (ti && ti->get_parent() != root) {
+		ti = ti->get_parent();
+	}
+	if (!ti) {
+		return String();
+	}
+
+	String type;
+	if (ti->has_meta("_is_warning")) {
+		type = "W ";
+	} else if (ti->has_meta("_is_error")) {
+		type = "E ";
+	}
+
+	String text = ti->get_text(0) + "   ";
+	const int rpad_len = text.length();
+	text = type + text + ti->get_text(1) + "\n";
+	TreeItem *ci = ti->get_first_child();
+	while (ci) {
+		text += "  " + ci->get_text(0).rpad(rpad_len) + ci->get_text(1) + "\n";
+		ci = ci->get_next();
+	}
+	return text;
+}
+
+String ScriptEditorDebugger::_get_errors_copy_text(bool p_only_errors) const {
+	String result;
+	TreeItem *root = error_tree->get_root();
+	if (!root) {
+		return result;
+	}
+	TreeItem *item = root->get_first_child();
+	while (item) {
+		if (!p_only_errors || item->has_meta("_is_error")) {
+			const String entry = _format_error_item(item);
+			if (!entry.is_empty()) {
+				if (!result.is_empty()) {
+					result += "\n";
+				}
+				result += entry;
+			}
+		}
+		item = item->get_next();
+	}
+	return result;
+}
+
+void ScriptEditorDebugger::_copy_errors_log(bool p_only_errors) {
+	const String text = _get_errors_copy_text(p_only_errors);
+	if (text.is_empty()) {
+		if (EditorToaster::get_singleton()) {
+			EditorToaster::get_singleton()->popup_str(TTR("No matching debugger errors to copy."), EditorToaster::SEVERITY_WARNING);
+		}
+		return;
+	}
+	DisplayServer *ds = DisplayServer::get_singleton();
+	if (ds) {
+		ds->clipboard_set(text);
+	}
+	if (EditorToaster::get_singleton()) {
+		EditorToaster::get_singleton()->popup_str(p_only_errors ? TTR("Debugger errors copied to clipboard.") : TTR("All debugger errors copied to clipboard."), EditorToaster::SEVERITY_INFO);
+	}
+}
+
 void ScriptEditorDebugger::_vmem_item_activated() {
 	TreeItem *selected = vmem_tree->get_selected();
 	if (!selected) {
@@ -1944,6 +2024,7 @@ void ScriptEditorDebugger::_clear_errors_list() {
 	expand_all_button->set_disabled(true);
 	collapse_all_button->set_disabled(true);
 	clear_button->set_disabled(true);
+	_update_error_copy_buttons();
 }
 
 void ScriptEditorDebugger::clear_errors_list() {
@@ -1995,30 +2076,10 @@ void ScriptEditorDebugger::_error_tree_item_rmb_selected(const Vector2 &p_pos, M
 void ScriptEditorDebugger::_item_menu_id_pressed(int p_option) {
 	switch (p_option) {
 		case ACTION_COPY_ERROR: {
-			TreeItem *ti = error_tree->get_selected();
-			while (ti->get_parent() != error_tree->get_root()) {
-				ti = ti->get_parent();
+			const String text = _format_error_item(error_tree->get_selected());
+			if (!text.is_empty()) {
+				DisplayServer::get_singleton()->clipboard_set(text);
 			}
-
-			String type;
-
-			if (ti->has_meta("_is_warning")) {
-				type = "W ";
-			} else if (ti->has_meta("_is_error")) {
-				type = "E ";
-			}
-
-			String text = ti->get_text(0) + "   ";
-			int rpad_len = text.length();
-
-			text = type + text + ti->get_text(1) + "\n";
-			TreeItem *ci = ti->get_first_child();
-			while (ci) {
-				text += "  " + ci->get_text(0).rpad(rpad_len) + ci->get_text(1) + "\n";
-				ci = ci->get_next();
-			}
-
-			DisplayServer::get_singleton()->clipboard_set(text);
 		} break;
 
 		case ACTION_OPEN_SOURCE: {
@@ -2340,6 +2401,20 @@ ScriptEditorDebugger::ScriptEditorDebugger() {
 		collapse_all_button->set_disabled(true);
 		collapse_all_button->connect(SceneStringName(pressed), callable_mp(this, &ScriptEditorDebugger::_collapse_errors_list));
 		error_hbox->add_child(collapse_all_button);
+
+		copy_errors_button = memnew(Button);
+		copy_errors_button->set_text(TTRC("Copy Errors"));
+		copy_errors_button->set_tooltip_text(TTR("Copy only debugger errors to the clipboard."));
+		copy_errors_button->set_disabled(true);
+		copy_errors_button->connect(SceneStringName(pressed), callable_mp(this, &ScriptEditorDebugger::_copy_errors_log).bind(true));
+		error_hbox->add_child(copy_errors_button);
+
+		copy_all_button = memnew(Button);
+		copy_all_button->set_text(TTRC("Copy All"));
+		copy_all_button->set_tooltip_text(TTR("Copy all debugger errors and warnings to the clipboard."));
+		copy_all_button->set_disabled(true);
+		copy_all_button->connect(SceneStringName(pressed), callable_mp(this, &ScriptEditorDebugger::_copy_errors_log).bind(false));
+		error_hbox->add_child(copy_all_button);
 
 		Control *space = memnew(Control);
 		space->set_h_size_flags(SIZE_EXPAND_FILL);

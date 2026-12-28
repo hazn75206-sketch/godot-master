@@ -100,6 +100,8 @@ private:
 	Tree *error_tree = nullptr;
 	Button *expand_all_button = nullptr;
 	Button *collapse_all_button = nullptr;
+	Button *copy_errors_button = nullptr;
+	Button *copy_all_button = nullptr;
 	Button *clear_button = nullptr;
 	PopupMenu *item_menu = nullptr;
 
@@ -270,6 +272,10 @@ private:
 
 	void _expand_errors_list();
 	void _collapse_errors_list();
+	void _update_error_copy_buttons();
+	String _format_error_item(TreeItem *p_item) const;
+	String _get_errors_copy_text(bool p_only_errors) const;
+	void _copy_errors_log(bool p_only_errors);
 
 	void _vmem_item_activated();
 	void _vmem_tree_rmb_selected(const Vector2 &p_pos, MouseButton p_button);
