@@ -661,6 +661,7 @@ private:
 	bool show_selection_handle = false;
 	bool selection_handle_enabled = true;
 	SelectionHandleDragType selection_handle_drag_type = SELECTION_HANDLE_NONE;
+	Vector2 selection_handle_drag_offset;
 	bool native_text_selection_action_mode_active = false;
 	bool native_text_selection_action_mode_dismissed = false;
 
