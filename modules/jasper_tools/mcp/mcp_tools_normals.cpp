@@ -21,6 +21,9 @@
 namespace {
 
 namespace pixelart = jasperengine::editor::pixelart;
+namespace draw = pixelart::draw;
+namespace ase = pixelart::aseprite;
+namespace texsynth = jasperengine::editor::texsynth;
 using pixelart::PixelProblem;
 
 using namespace jasper_tools;
