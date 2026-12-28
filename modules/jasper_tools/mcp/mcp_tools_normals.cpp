@@ -81,7 +81,7 @@ Variant _normal_tool(const Dictionary &p_args) {
 	if (sprite.doc.frameCount() <= 0) {
 		return mcp_tool_ret_error("sprite tidak memiliki frame");
 	}
-	const ase::PixelImage color_image = ase::renderFrame(sprite.doc, 0);
+	const pixelart::PixelImage color_image = ase::renderFrame(sprite.doc, 0);
 	const String preset_name = p_args.get("preset", String("default"));
 	Settings settings = presetSettings(Preset::Default);
 	Preset preset = Preset::Default;
