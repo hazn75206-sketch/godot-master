@@ -10,6 +10,8 @@
 #include <filesystem>
 #include <string>
 
+namespace pixelart = jasperengine::editor::pixelart;
+
 namespace jasper_tools {
 
 bool spriteRead(const std::filesystem::path &p_path, pixelart::draw::SpriteDoc &r_sprite, pixelart::PixelProblem &r_problem, bool p_provenance = true);

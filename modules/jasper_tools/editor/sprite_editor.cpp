@@ -69,6 +69,8 @@ int nearest_palette_index(const ase::Document &p_doc, const Color &p_color) {
 void JasperSpriteCanvas::_notification(int p_what) {
 	if (p_what == NOTIFICATION_RESIZED) {
 		queue_redraw();
+	} else if (p_what == NOTIFICATION_DRAW) {
+		_draw_canvas();
 	}
 }
 
@@ -103,7 +105,7 @@ void JasperSpriteCanvas::refresh() {
 	queue_redraw();
 }
 
-void JasperSpriteCanvas::_draw() {
+void JasperSpriteCanvas::_draw_canvas() {
 	draw_rect(Rect2(Vector2(), get_size()), Color(0.11f, 0.11f, 0.13f));
 	if (!editor || texture.is_null() || tex_w <= 0 || tex_h <= 0) {
 		return;
@@ -133,7 +135,7 @@ static bool canvas_point_to_pixel(JasperSpriteCanvas *p_canvas, const Vector2 &p
 	return r_x >= 0 && r_y >= 0;
 }
 
-void JasperSpriteCanvas::_gui_input(const Ref<InputEvent> &p_event) {
+void JasperSpriteCanvas::gui_input(const Ref<InputEvent> &p_event) {
 	if (!editor) {
 		return;
 	}

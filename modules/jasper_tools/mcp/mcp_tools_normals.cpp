@@ -20,6 +20,9 @@
 
 namespace {
 
+namespace pixelart = jasperengine::editor::pixelart;
+using pixelart::PixelProblem;
+
 using namespace jasper_tools;
 
 String path_to_abs(const String &p_path) {

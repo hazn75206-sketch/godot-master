@@ -25,6 +25,8 @@
 
 namespace {
 
+namespace pixelart = jasperengine::editor::pixelart;
+
 using namespace jasper_tools;
 
 std::string _str(const String &p_value) {

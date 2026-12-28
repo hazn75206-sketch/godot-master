@@ -6,6 +6,7 @@
 #include "core/object/object.h"
 #include "editor/plugins/editor_plugin.h"
 #include "scene/gui/box_container.h"
+#include "scene/gui/control.h"
 #include "scene/gui/button.h"
 #include "scene/gui/color_picker.h"
 #include "scene/gui/dialogs.h"
@@ -15,6 +16,7 @@
 #include "scene/gui/label.h"
 #include "scene/gui/flow_container.h"
 #include "scene/main/window.h"
+#include "scene/resources/image_texture.h"
 
 #include "draw/SpriteDoc.h"
 
@@ -22,6 +24,8 @@
 
 #include <string>
 #include <vector>
+
+namespace pixelart = jasperengine::editor::pixelart;
 
 class JasperSpriteEditor;
 
@@ -37,8 +41,8 @@ class JasperSpriteCanvas : public Control {
 protected:
 	static void _bind_methods() {}
 	void _notification(int p_what);
-	void _gui_input(const Ref<InputEvent> &p_event) override;
-	void _draw() override;
+	void gui_input(const Ref<InputEvent> &p_event) override;
+	void _draw_canvas();
 
 public:
 	void set_editor(JasperSpriteEditor *p_editor) { editor = p_editor; }
