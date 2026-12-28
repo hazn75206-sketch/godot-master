@@ -47,6 +47,17 @@
 #include <mutex>
 #include <vector>
 
+static std::vector<McpExternalToolRegistrar> &_mcp_external_registrars() {
+	static std::vector<McpExternalToolRegistrar> registrars;
+	return registrars;
+}
+
+void mcp_add_external_tool_registrar(McpExternalToolRegistrar p_registrar) {
+	if (p_registrar) {
+		_mcp_external_registrars().push_back(p_registrar);
+	}
+}
+
 // ----------------------------------------------------------------- Log ring
 // Small in-process ring buffer backing the `logs_read` tool. Fed by engine
 // errors/warnings (via ErrorHandlerList) and by the MCP server lifecycle.
@@ -3532,6 +3543,11 @@ void mcp_register_tools(McpServer *p_server) {
 	// Extended tools: unrestricted filesystem, modeling, materials/lighting,
 	// camera framing and the full UI toolkit.
 	mcp_register_ext_tools(p_server);
+	for (McpExternalToolRegistrar registrar : _mcp_external_registrars()) {
+		if (registrar) {
+			registrar(p_server);
+		}
+	}
 }
 
 #endif // TOOLS_ENABLED

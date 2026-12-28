@@ -2390,3 +2390,12 @@ License: Zlib
  2. Altered source versions must be plainly marked as such, and must not be
     misrepresented as being the original software.
  3. This notice may not be removed or altered from any source distribution.
+
+JasperEngine pixel-art tools (modules/jasper_tools)
+ Copyright (c) 2026 Eduardo Doria and contributors
+ Copyright (c) 2026 JasperDev
+ Portions derived from Pixelorama, Copyright (c) 2019-present Orama Interactive and contributors
+ Portions derived from Aseprite Document Library, Copyright (c) 2019-2025 Igara Studio S.A.
+ and Copyright (c) 2001-2017 David Capello
+ Released under the MIT License; see modules/jasper_tools/LICENSE.txt and
+ modules/jasper_tools/thirdparty/NOTICE.txt for third-party notices.

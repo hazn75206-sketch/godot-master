@@ -1,0 +1,14 @@
+Third-party components included in modules/jasper_tools:
+
+- nlohmann/json (thirdparty/json.hpp): MIT License, Copyright (c) 2013-2022 Niels Lohmann.
+  https://github.com/nlohmann/json
+- miniz (thirdparty/miniz.c, miniz.h): MIT License, see thirdparty/LICENSE.
+  https://github.com/richgel999/miniz
+- stb_image / stb_image_write (thirdparty/stb_image.h, stb_image_write.h): Public Domain or MIT.
+  https://github.com/nothings/stb
+- Aseprite Document Library blend algorithms (pixelart/aseprite/AsepriteBlend.*):
+  Copyright (c) 2019-2025 Igara Studio S.A.; Copyright (c) 2001-2017 David Capello;
+  released under the MIT License. See pixelart/aseprite/LICENSE-aseprite-libraries.txt.
+- Pixelorama drawing algorithms and JasperEngine pixel-art core: MIT License,
+  Copyright (c) 2019-present Orama Interactive and contributors;
+  Copyright (c) Eduardo Doria and contributors.
