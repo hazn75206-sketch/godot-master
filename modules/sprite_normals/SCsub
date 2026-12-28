@@ -17,5 +17,6 @@ module_obj = []
 env_sprite_normals.add_source_files(module_obj, "texsynth/*.cpp")
 env_sprite_normals.add_source_files(module_obj, "spritenormals/*.cpp")
 if env["target"] not in ("template_release", "template_debug"):
+    env_sprite_normals.add_source_files(module_obj, "*.cpp")
     env_sprite_normals.add_source_files(module_obj, "mcp/mcp_tools_normals.cpp")
 env.modules_sources += module_obj
