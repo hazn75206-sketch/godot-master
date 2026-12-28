@@ -131,6 +131,8 @@ private:
 
 	RichTextLabel *log = nullptr;
 
+	Button *copy_all_button = nullptr;
+	Button *copy_errors_button = nullptr;
 	Button *clear_button = nullptr;
 
 	Button *collapse_button = nullptr;
@@ -156,6 +158,9 @@ private:
 	void _rebuild_log();
 	void _add_log_line(LogMessage &p_message, bool p_replace_previous = false);
 	bool _check_display_message(LogMessage &p_message);
+	String _get_message_plain_text(const String &p_text, bool p_parse_bbcode);
+	String _get_copy_text(bool p_only_errors);
+	void _copy_log(bool p_only_errors);
 
 	void _set_filter_active(bool p_active, MessageType p_message_type);
 	void _search_changed(const String &p_text);

@@ -40,6 +40,7 @@
 #include "editor/docks/editor_dock.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
+#include "editor/gui/editor_toaster.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
@@ -389,6 +390,78 @@ bool EditorLog::_check_display_message(LogMessage &p_message) {
 	return filter_active && search_match;
 }
 
+String EditorLog::_get_message_plain_text(const String &p_text, bool p_parse_bbcode) {
+	if (!p_parse_bbcode || !p_text.contains_char('[')) {
+		return p_text;
+	}
+	if (!bbcode_parser) {
+		bbcode_parser = memnew(RichTextLabel);
+		bbcode_parser->set_use_bbcode(true);
+	}
+	bbcode_parser->clear();
+	bbcode_parser->parse_bbcode(p_text);
+	return bbcode_parser->get_parsed_text();
+}
+
+String EditorLog::_get_copy_text(bool p_only_errors) {
+	if (line_limit <= 0) {
+		return String();
+	}
+
+	Vector<String> lines;
+	for (int i = messages.size() - 1; i >= 0 && lines.size() < line_limit; i--) {
+		LogMessage &msg = messages.write[i];
+		if (p_only_errors && msg.type != MSG_TYPE_ERROR) {
+			continue;
+		}
+		if (!_check_display_message(msg)) {
+			continue;
+		}
+
+		const bool parse_bbcode = msg.type == MSG_TYPE_ERROR || msg.type == MSG_TYPE_WARNING || msg.type == MSG_TYPE_STD_RICH;
+		String text = _get_message_plain_text(msg.text, parse_bbcode);
+		if (msg.type == MSG_TYPE_ERROR) {
+			text = "ERROR: " + text;
+		} else if (msg.type == MSG_TYPE_WARNING) {
+			text = "WARNING: " + text;
+		}
+		if (collapse && msg.count > 1) {
+			text = vformat("(%d) ", msg.count) + text;
+		}
+
+		const int repeat = collapse ? 1 : MAX(1, msg.count);
+		for (int j = 0; j < repeat && lines.size() < line_limit; j++) {
+			lines.push_back(text);
+		}
+	}
+
+	String result;
+	for (int i = lines.size() - 1; i >= 0; i--) {
+		if (i != lines.size() - 1) {
+			result += "\n";
+		}
+		result += lines[i];
+	}
+	return result;
+}
+
+void EditorLog::_copy_log(bool p_only_errors) {
+	const String text = _get_copy_text(p_only_errors);
+	if (text.is_empty()) {
+		if (EditorToaster::get_singleton()) {
+			EditorToaster::get_singleton()->popup_str(TTR("No matching log messages to copy."), EditorToaster::SEVERITY_WARNING);
+		}
+		return;
+	}
+	DisplayServer *ds = DisplayServer::get_singleton();
+	if (ds) {
+		ds->clipboard_set(text);
+	}
+	if (EditorToaster::get_singleton()) {
+		EditorToaster::get_singleton()->popup_str(p_only_errors ? TTR("Error log copied to clipboard.") : TTR("Log copied to clipboard."), EditorToaster::SEVERITY_INFO);
+	}
+}
+
 void EditorLog::_add_log_line(LogMessage &p_message, bool p_replace_previous) {
 	if (!is_inside_tree()) {
 		// The log will be built all at once when it enters the tree and has its theme items.
@@ -531,6 +604,24 @@ EditorLog::EditorLog() {
 	HFlowContainer *bottom_hf = memnew(HFlowContainer);
 	bottom_hf->set_alignment(FlowContainer::ALIGNMENT_END);
 	vb_left->add_child(bottom_hf);
+
+	// Copy Errors.
+	copy_errors_button = memnew(Button);
+	copy_errors_button->set_text(TTRC("Copy Errors"));
+	copy_errors_button->set_accessibility_name(TTRC("Copy Errors"));
+	copy_errors_button->set_tooltip_text(TTR("Copy the visible error messages to the clipboard."));
+	copy_errors_button->set_theme_type_variation("BottomPanelButton");
+	copy_errors_button->connect(SceneStringName(pressed), callable_mp(this, &EditorLog::_copy_log).bind(true));
+	bottom_hf->add_child(copy_errors_button);
+
+	// Copy All.
+	copy_all_button = memnew(Button);
+	copy_all_button->set_text(TTRC("Copy All"));
+	copy_all_button->set_accessibility_name(TTRC("Copy All"));
+	copy_all_button->set_tooltip_text(TTR("Copy all visible log messages to the clipboard."));
+	copy_all_button->set_theme_type_variation("BottomPanelButton");
+	copy_all_button->connect(SceneStringName(pressed), callable_mp(this, &EditorLog::_copy_log).bind(false));
+	bottom_hf->add_child(copy_all_button);
 
 	// Clear.
 	clear_button = memnew(Button);

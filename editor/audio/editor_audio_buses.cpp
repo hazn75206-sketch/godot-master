@@ -1539,11 +1539,11 @@ void EditorAudioBuses::_load_default_layout() {
 	Ref<AudioBusLayout> layout;
 	if (ResourceLoader::exists(default_layout_path)) {
 		layout = ResourceLoader::load(default_layout_path);
-		open_layout(layout);
+		open_layout(layout, false, false);
 	} else {
 		layout.instantiate();
 		layout->set_path(ResourceUID::ensure_path_nocheck(default_layout_path));
-		open_layout(layout, false);
+		open_layout(layout, false, false);
 	}
 }
 
@@ -1657,12 +1657,14 @@ EditorAudioBuses::EditorAudioBuses() {
 	FileSystemDock::get_singleton()->connect("files_moved", callable_mp(this, &EditorAudioBuses::_file_moved));
 }
 
-void EditorAudioBuses::open_layout(const Ref<AudioBusLayout> &p_layout, bool p_navigate_file) {
+void EditorAudioBuses::open_layout(const Ref<AudioBusLayout> &p_layout, bool p_navigate_file, bool p_show_dock) {
 	ERR_FAIL_COND(p_layout.is_null());
 
 	edited_bus_layout = p_layout;
 
-	make_visible();
+	if (p_show_dock) {
+		make_visible();
+	}
 	_update_file_label();
 
 	p_layout->set_server_bus_layout();

@@ -31,6 +31,7 @@
 #include "rich_text_label.h"
 #include "rich_text_label.compat.inc"
 
+#include "core/config/engine.h"
 #include "core/input/input_map.h"
 #include "core/io/resource_loader.h"
 #include "core/math/math_defs.h"
@@ -2737,6 +2738,14 @@ void RichTextLabel::_notification(int p_what) {
 			}
 		} break;
 
+		case NOTIFICATION_VISIBILITY_CHANGED: {
+			if (!is_visible()) {
+				show_selection_handle = false;
+				selection_handle_drag_type = SELECTION_HANDLE_NONE;
+				_hide_native_text_selection_action_mode();
+			}
+		} break;
+
 		case NOTIFICATION_RESIZED: {
 			_stop_thread();
 			if (resize_font_to_fit) {
@@ -2746,6 +2755,9 @@ void RichTextLabel::_notification(int p_what) {
 			_invalidate_accessibility();
 			queue_accessibility_update();
 			queue_redraw();
+			if (native_text_selection_action_mode_active) {
+				_update_native_text_selection_action_mode();
+			}
 		} break;
 
 		case NOTIFICATION_THEME_CHANGED: {
@@ -2792,6 +2804,11 @@ void RichTextLabel::_notification(int p_what) {
 		case NOTIFICATION_PREDELETE:
 		case NOTIFICATION_EXIT_TREE: {
 			_stop_thread();
+
+			show_selection_handle = false;
+			selection_handle_drag_type = SELECTION_HANDLE_NONE;
+			native_text_selection_action_mode_active = false;
+			native_text_selection_action_mode_dismissed = false;
 
 			accessibility_scroll_element = RID();
 			Item *it = main;
@@ -2926,6 +2943,14 @@ void RichTextLabel::_notification(int p_what) {
 				ofs.y += main->lines[from_line].text_buf->get_size().y + main->lines[from_line].text_buf->get_line_count() * (theme_cache.line_separation + vsep) + (theme_cache.paragraph_separation);
 				from_line++;
 			}
+			if (show_selection_handle && selection_handle_enabled && selection.active && selection.enabled) {
+				SelectionHandlePos start_handle;
+				SelectionHandlePos end_handle;
+				if (_get_selection_handle_positions(start_handle, end_handle)) {
+					_draw_selection_handle(start_handle);
+					_draw_selection_handle(end_handle);
+				}
+			}
 			if (scroll_follow_visible_characters && scroll_active) {
 				scroll_visible = follow_vc_pos > 0;
 				if (scroll_visible) {
@@ -2968,6 +2993,9 @@ void RichTextLabel::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_FOCUS_EXIT: {
+			show_selection_handle = false;
+			selection_handle_drag_type = SELECTION_HANDLE_NONE;
+			_hide_native_text_selection_action_mode();
 			if (deselect_on_focus_loss_enabled) {
 				deselect();
 			}
@@ -2997,9 +3025,136 @@ Control::CursorShape RichTextLabel::get_cursor_shape(const Point2 &p_pos) const 
 void RichTextLabel::gui_input(const Ref<InputEvent> &p_event) {
 	ERR_FAIL_COND(p_event.is_null());
 
+	Ref<InputEventScreenTouch> touch = p_event;
+	if (touch.is_valid() && touch->get_device() != InputEvent::DEVICE_ID_EMULATION) {
+		show_selection_handle = true;
+		if (touch->is_pressed()) {
+			native_text_selection_action_mode_dismissed = false;
+		}
+
+		if (touch->is_pressed() && touch->is_long_press() && selection.enabled) {
+			grab_focus();
+			ItemFrame *c_frame = nullptr;
+			int c_line = 0;
+			Item *c_item = nullptr;
+			int c_index = 0;
+			bool outside = true;
+			_find_click(main, touch->get_position(), &c_frame, &c_line, &c_item, &c_index, &outside, false);
+			if (c_frame) {
+				const Line &l = c_frame->lines[c_line];
+				MutexLock lock(l.text_buf->get_mutex());
+				const PackedInt32Array words = TS->shaped_text_get_word_breaks(l.text_buf->get_rid());
+				int from = c_index;
+				int to = c_index;
+				for (int i = 0; i < words.size(); i += 2) {
+					if ((c_index >= words[i] && c_index < words[i + 1]) || (i == words.size() - 2 && c_index == words[i + 1])) {
+						from = words[i];
+						to = words[i + 1];
+						break;
+					}
+				}
+				if (from < to) {
+					selection.click_frame = c_frame;
+					selection.click_line = c_line;
+					selection.click_item = c_item;
+					selection.click_char = from;
+					selection.from_frame = c_frame;
+					selection.from_line = c_line;
+					selection.from_item = c_item;
+					selection.from_char = from;
+					selection.to_frame = c_frame;
+					selection.to_line = c_line;
+					selection.to_item = c_item;
+					selection.to_char = to;
+					selection.selection_mode = Selection::DOUBLE_CLICK;
+					selection.active = true;
+					is_selecting_text = false;
+					queue_accessibility_update();
+					queue_redraw();
+					_update_native_text_selection_action_mode();
+				}
+			}
+			accept_event();
+			return;
+		}
+
+		if (touch->is_pressed() && selection.enabled && selection.active && selection_handle_enabled) {
+			SelectionHandlePos start_handle;
+			SelectionHandlePos end_handle;
+			if (_get_selection_handle_positions(start_handle, end_handle)) {
+				const float radius = 10.0 * theme_cache.base_scale;
+				const float start_dist = touch->get_position().distance_to(start_handle.center);
+				const float end_dist = touch->get_position().distance_to(end_handle.center);
+				bool start_touched = start_handle.valid && start_dist < radius * 2.0;
+				bool end_touched = end_handle.valid && end_dist < radius * 2.0;
+				if (start_touched && end_touched) {
+					start_touched = start_dist < end_dist;
+					end_touched = !start_touched;
+				}
+				if (start_touched || end_touched) {
+					selection_handle_drag_type = start_touched ? SELECTION_HANDLE_START : SELECTION_HANDLE_END;
+					selection_handle_drag_offset = touch->get_position() - (start_touched ? start_handle.center : end_handle.center);
+					grab_focus();
+					native_text_selection_action_mode_dismissed = false;
+					accept_event();
+					return;
+				}
+			}
+		}
+
+		if (touch->is_released() && selection_handle_drag_type != SELECTION_HANDLE_NONE) {
+			selection_handle_drag_type = SELECTION_HANDLE_NONE;
+			_update_native_text_selection_action_mode();
+			accept_event();
+			return;
+		}
+	}
+
+	Ref<InputEventScreenDrag> touch_drag = p_event;
+	if (touch_drag.is_valid() && touch_drag->get_device() != InputEvent::DEVICE_ID_EMULATION && selection_handle_drag_type != SELECTION_HANDLE_NONE) {
+		Vector2 drag_pos = (touch_drag->get_position() - selection_handle_drag_offset).clamp(Vector2(), get_size());
+		ItemFrame *c_frame = nullptr;
+		int c_line = 0;
+		Item *c_item = nullptr;
+		int c_index = 0;
+		bool outside = true;
+		_find_click(main, drag_pos, &c_frame, &c_line, &c_item, &c_index, &outside, false);
+		if (c_frame) {
+			const int new_pos = c_frame->lines[c_line].char_offset + c_index;
+			if (selection_handle_drag_type == SELECTION_HANDLE_START) {
+				if (selection.to_frame && selection.to_line >= 0 && selection.to_line < (int)selection.to_frame->lines.size()) {
+					const int to_pos = selection.to_frame->lines[selection.to_line].char_offset + selection.to_char;
+					if (new_pos <= to_pos) {
+						selection.from_frame = c_frame;
+						selection.from_line = c_line;
+						selection.from_item = c_item;
+						selection.from_char = c_index;
+					}
+				}
+			} else if (selection.from_frame && selection.from_line >= 0 && selection.from_line < (int)selection.from_frame->lines.size()) {
+				const int from_pos = selection.from_frame->lines[selection.from_line].char_offset + selection.from_char;
+				if (new_pos >= from_pos) {
+					selection.to_frame = c_frame;
+					selection.to_line = c_line;
+					selection.to_item = c_item;
+					selection.to_char = c_index;
+				}
+			}
+			selection.active = true;
+			queue_accessibility_update();
+			queue_redraw();
+			_update_native_text_selection_action_mode();
+		}
+		accept_event();
+		return;
+	}
+
 	Ref<InputEventMouseButton> b = p_event;
 
 	if (b.is_valid()) {
+		if (b->get_device() != InputEvent::DEVICE_ID_EMULATION) {
+			show_selection_handle = false;
+		}
 		if (b->get_button_index() == MouseButton::LEFT) {
 			if (b->is_pressed() && !b->is_double_click()) {
 				scroll_updated = false;
@@ -3396,6 +3551,257 @@ void RichTextLabel::gui_input(const Ref<InputEvent> &p_event) {
 	}
 }
 
+void RichTextLabel::_get_selection_handle_pos(ItemFrame *p_frame, int p_line, int p_char, bool p_is_end, SelectionHandlePos &r_pos) const {
+	r_pos = SelectionHandlePos();
+	if (!selection.active || p_frame != main || p_line < 0 || p_line >= (int)main->lines.size()) {
+		return;
+	}
+
+	const int to_line = main->first_invalid_line.load();
+	if (to_line <= 0 || p_line >= to_line) {
+		return;
+	}
+
+	Rect2 text_rect = const_cast<RichTextLabel *>(this)->_get_text_rect();
+	const int vofs = vscroll->get_value();
+	int from_line = _find_first_line(0, to_line, vofs);
+	if (from_line < 0 || from_line >= to_line) {
+		from_line = 0;
+	}
+
+	float vbegin = 0.0f;
+	float vsep = 0.0f;
+	if (vertical_alignment != VERTICAL_ALIGNMENT_TOP) {
+		float total_height = INT32_MAX;
+		{
+			MutexLock last_lock(main->lines[to_line - 1].text_buf->get_mutex());
+			if (theme_cache.line_separation < 0) {
+				total_height = main->lines[to_line - 1].offset.y + main->lines[to_line - 1].text_buf->get_size().y + (main->lines[to_line - 1].text_buf->get_line_count() - 1) * theme_cache.line_separation;
+			} else {
+				total_height = main->lines[to_line - 1].offset.y + main->lines[to_line - 1].text_buf->get_size().y + main->lines[to_line - 1].text_buf->get_line_count() * theme_cache.line_separation + theme_cache.paragraph_separation;
+			}
+		}
+		if (text_rect.size.y > total_height) {
+			switch (vertical_alignment) {
+				case VERTICAL_ALIGNMENT_CENTER: {
+					vbegin = (text_rect.size.y - total_height) / 2.0;
+				} break;
+				case VERTICAL_ALIGNMENT_BOTTOM: {
+					vbegin = text_rect.size.y - total_height;
+				} break;
+				case VERTICAL_ALIGNMENT_FILL: {
+					int lines = 0;
+					for (int l = from_line; l < to_line; l++) {
+						MutexLock lock(main->lines[l].text_buf->get_mutex());
+						lines += main->lines[l].text_buf->get_line_count();
+					}
+					if (lines > 1) {
+						vsep = (text_rect.size.y - total_height) / (lines - 1);
+					}
+				} break;
+				default:
+					break;
+			}
+		}
+	}
+
+	const Line &l = main->lines[p_line];
+	MutexLock lock(l.text_buf->get_mutex());
+	const Ref<TextParagraph> &text_buf = l.text_buf_disp.is_valid() ? l.text_buf_disp : l.text_buf;
+	const int line_count = text_buf->get_line_count();
+	if (line_count <= 0) {
+		return;
+	}
+
+	int chosen = p_is_end ? line_count - 1 : 0;
+	for (int i = 0; i < line_count; i++) {
+		const Vector2i range = text_buf->get_line_range(i);
+		if (!p_is_end) {
+			if ((p_char >= range.x && p_char < range.y) || (p_char == range.y && i == line_count - 1)) {
+				chosen = i;
+				break;
+			}
+		} else if ((p_char > range.x && p_char <= range.y) || (p_char == range.x && i == 0)) {
+			chosen = i;
+			break;
+		}
+	}
+
+	float line_top = text_rect.position.y + vbegin + l.offset.y - vofs;
+	for (int i = 0; i < chosen; i++) {
+		line_top += text_buf->get_line_ascent(i) + text_buf->get_line_descent(i) + theme_cache.line_separation + vsep;
+	}
+	const float line_height = text_buf->get_line_ascent(chosen) + text_buf->get_line_descent(chosen);
+
+	const bool rtl = l.text_buf->get_direction() == TextServer::DIRECTION_RTL;
+	const bool lrtl = is_layout_rtl();
+	const float width = text_buf->get_width();
+	const float length = text_buf->get_line_size(chosen).x;
+	float off_x = 0.0f;
+	if (rtl) {
+		off_x = text_rect.size.x - l.offset.x - width;
+		if (!lrtl) {
+			off_x -= scroll_w;
+		}
+	} else {
+		off_x = l.offset.x;
+		if (lrtl) {
+			off_x += scroll_w;
+		}
+	}
+
+	switch (text_buf->get_alignment()) {
+		case HORIZONTAL_ALIGNMENT_FILL:
+		case HORIZONTAL_ALIGNMENT_LEFT: {
+			if (rtl) {
+				off_x += width - length;
+			}
+		} break;
+		case HORIZONTAL_ALIGNMENT_CENTER: {
+			off_x += Math::floor((width - length) / 2.0);
+		} break;
+		case HORIZONTAL_ALIGNMENT_RIGHT: {
+			if (!rtl) {
+				off_x += width - length;
+			}
+		} break;
+	}
+
+	const int dc_lines = text_buf->get_dropcap_lines();
+	if (chosen <= dc_lines) {
+		const float h_off = text_buf->get_dropcap_size().x;
+		off_x += rtl ? -h_off : h_off;
+	}
+
+	const RID rid = text_buf->get_line_rid(chosen);
+	const Vector2i range = text_buf->get_line_range(chosen);
+	const int local_char = CLAMP(p_char, range.x, range.y);
+	const CaretInfo caret = TS->shaped_text_get_carets(rid, local_char);
+	Rect2 caret_rect = p_is_end ? caret.l_caret : caret.t_caret;
+	if (caret_rect == Rect2()) {
+		caret_rect = p_is_end ? caret.t_caret : caret.l_caret;
+	}
+	const float x_rel = caret_rect == Rect2() ? (p_is_end ? length : 0.0f) : caret_rect.position.x;
+	const float handle_x = text_rect.position.x + off_x + x_rel;
+	const float radius = 10.0 * theme_cache.base_scale;
+
+	r_pos.top = Vector2(handle_x, line_top);
+	r_pos.center = Vector2(handle_x, line_top + line_height + radius);
+	r_pos.valid = true;
+}
+
+bool RichTextLabel::_get_selection_handle_positions(SelectionHandlePos &r_start, SelectionHandlePos &r_end) const {
+	r_start = SelectionHandlePos();
+	r_end = SelectionHandlePos();
+	if (!selection.active || !selection.enabled || !selection.from_frame || !selection.to_frame) {
+		return false;
+	}
+	_get_selection_handle_pos(selection.from_frame, selection.from_line, selection.from_char, false, r_start);
+	_get_selection_handle_pos(selection.to_frame, selection.to_line, selection.to_char, true, r_end);
+	return r_start.valid && r_end.valid;
+}
+
+void RichTextLabel::_draw_selection_handle(const SelectionHandlePos &p_pos) const {
+	if (!p_pos.valid) {
+		return;
+	}
+	const Color handle_color = theme_cache.default_color;
+	const float radius = 10.0 * theme_cache.base_scale;
+	const float line_width = MAX(1.0, 2.0 * theme_cache.base_scale);
+	const RID ci = get_canvas_item();
+	RenderingServer::get_singleton()->canvas_item_add_line(ci, p_pos.top, p_pos.center - Vector2(0, radius), handle_color, line_width);
+	RenderingServer::get_singleton()->canvas_item_add_circle(ci, p_pos.center, radius, handle_color);
+}
+
+bool RichTextLabel::_is_native_text_selection_action_mode_available() const {
+	DisplayServer *ds = DisplayServer::get_singleton();
+	if (!ds || !ds->has_feature(DisplayServerEnums::FEATURE_NATIVE_TEXT_SELECTION_ACTION_MODE)) {
+		return false;
+	}
+	Engine *engine = Engine::get_singleton();
+	return engine && (engine->is_editor_hint() || engine->is_project_manager_hint());
+}
+
+Rect2i RichTextLabel::_get_native_text_selection_action_rect() const {
+	SelectionHandlePos start_handle;
+	SelectionHandlePos end_handle;
+	if (!_get_selection_handle_positions(start_handle, end_handle)) {
+		return Rect2i();
+	}
+	const float radius = 10.0 * theme_cache.base_scale;
+	const float left = MIN(start_handle.top.x, end_handle.top.x) - radius;
+	const float right = MAX(start_handle.top.x, end_handle.top.x) + radius;
+	const float top = MIN(start_handle.top.y, end_handle.top.y);
+	const float bottom = MAX(start_handle.center.y, end_handle.center.y) + radius;
+	Rect2 screen_rect = get_screen_transform().xform(Rect2(left, top, MAX(1.0, right - left), MAX(1.0, bottom - top)));
+	return Rect2i(Math::floor(screen_rect.position.x), Math::floor(screen_rect.position.y), MAX(1, (int)Math::ceil(screen_rect.size.x)), MAX(1, (int)Math::ceil(screen_rect.size.y)));
+}
+
+void RichTextLabel::_hide_native_text_selection_action_mode() {
+	if (!native_text_selection_action_mode_active) {
+		return;
+	}
+	native_text_selection_action_mode_active = false;
+	DisplayServer *ds = DisplayServer::get_singleton();
+	if (ds) {
+		ds->native_text_selection_action_mode_hide();
+	}
+}
+
+void RichTextLabel::_update_native_text_selection_action_mode() {
+	DisplayServer *ds = DisplayServer::get_singleton();
+	if (!ds || !_is_native_text_selection_action_mode_available()) {
+		_hide_native_text_selection_action_mode();
+		return;
+	}
+	if (native_text_selection_action_mode_dismissed || !has_focus() || !is_visible_in_tree() || !selection.enabled || !selection.active) {
+		_hide_native_text_selection_action_mode();
+		return;
+	}
+	const Rect2i rect = _get_native_text_selection_action_rect();
+	if (rect.size.x <= 0 || rect.size.y <= 0) {
+		_hide_native_text_selection_action_mode();
+		return;
+	}
+	const bool clipboard_has_text = ds->clipboard_has();
+	const bool can_select_all = selection.enabled && !text.is_empty();
+	if (native_text_selection_action_mode_active) {
+		ds->native_text_selection_action_mode_update(rect, false, true, clipboard_has_text, can_select_all, false);
+	} else {
+		native_text_selection_action_mode_active = true;
+		ds->native_text_selection_action_mode_show(callable_mp(this, &RichTextLabel::_on_native_text_selection_action), rect, false, true, clipboard_has_text, can_select_all, false);
+	}
+}
+
+void RichTextLabel::_on_native_text_selection_action(int p_action) {
+	if (p_action != DisplayServerEnums::NATIVE_TEXT_SELECTION_ACTION_CLOSED) {
+		_hide_native_text_selection_action_mode();
+	} else {
+		native_text_selection_action_mode_active = false;
+	}
+	native_text_selection_action_mode_dismissed = true;
+	switch (p_action) {
+		case DisplayServerEnums::NATIVE_TEXT_SELECTION_ACTION_COPY: {
+			const String selected = get_selected_text();
+			if (!selected.is_empty()) {
+				DisplayServer *ds = DisplayServer::get_singleton();
+				if (ds) {
+					ds->clipboard_set(selected);
+				}
+			}
+		} break;
+		case DisplayServerEnums::NATIVE_TEXT_SELECTION_ACTION_SELECT_ALL: {
+			select_all();
+			show_selection_handle = true;
+			queue_redraw();
+		} break;
+		case DisplayServerEnums::NATIVE_TEXT_SELECTION_ACTION_CLOSED: {
+		} break;
+		default:
+			break;
+	}
+}
+
 void RichTextLabel::_update_selection() {
 	ItemFrame *c_frame = nullptr;
 	int c_line = 0;
@@ -3482,6 +3888,7 @@ void RichTextLabel::_update_selection() {
 		selection.active = true;
 		queue_accessibility_update();
 		queue_redraw();
+		_update_native_text_selection_action_mode();
 	}
 }
 
@@ -7478,6 +7885,9 @@ String RichTextLabel::get_selected_text() const {
 
 void RichTextLabel::deselect() {
 	selection.active = false;
+	selection_handle_drag_type = SELECTION_HANDLE_NONE;
+	show_selection_handle = false;
+	_hide_native_text_selection_action_mode();
 	queue_accessibility_update();
 	queue_redraw();
 }
@@ -7529,6 +7939,7 @@ void RichTextLabel::select_all() {
 	selection.active = true;
 	queue_accessibility_update();
 	queue_redraw();
+	_update_native_text_selection_action_mode();
 }
 
 bool RichTextLabel::is_selection_enabled() const {
@@ -8784,3 +9195,4 @@ RichTextLabel::~RichTextLabel() {
 	_stop_thread();
 	memdelete(main);
 }
+                                              

@@ -640,12 +640,29 @@ private:
 		bool drag_attempt = false;
 	};
 
+	struct SelectionHandlePos {
+		Vector2 top;
+		Vector2 center;
+		bool valid = false;
+	};
+
+	enum SelectionHandleDragType {
+		SELECTION_HANDLE_NONE,
+		SELECTION_HANDLE_START,
+		SELECTION_HANDLE_END,
+	};
+
 	Selection selection;
 	uint64_t last_double_click = 0;
 	Vector2 last_double_click_pos;
 	Callable selection_modifier;
 	bool deselect_on_focus_loss_enabled = true;
 	bool drag_and_drop_selection_enabled = true;
+	bool show_selection_handle = false;
+	bool selection_handle_enabled = true;
+	SelectionHandleDragType selection_handle_drag_type = SELECTION_HANDLE_NONE;
+	bool native_text_selection_action_mode_active = false;
+	bool native_text_selection_action_mode_dismissed = false;
 
 	ItemFrame *keyboard_focus_frame = nullptr;
 	int keyboard_focus_line = 0;
@@ -730,6 +747,14 @@ private:
 	Vector2 local_mouse_pos;
 	bool is_selecting_text = false;
 	void _update_selection();
+	void _get_selection_handle_pos(ItemFrame *p_frame, int p_line, int p_char, bool p_is_end, SelectionHandlePos &r_pos) const;
+	bool _get_selection_handle_positions(SelectionHandlePos &r_start, SelectionHandlePos &r_end) const;
+	void _draw_selection_handle(const SelectionHandlePos &p_pos) const;
+	bool _is_native_text_selection_action_mode_available() const;
+	Rect2i _get_native_text_selection_action_rect() const;
+	void _hide_native_text_selection_action_mode();
+	void _update_native_text_selection_action_mode();
+	void _on_native_text_selection_action(int p_action);
 
 	_FORCE_INLINE_ float _calculate_line_vertical_offset(const Line &line) const;
 
