@@ -3,19 +3,19 @@ from misc.utility.scons_hints import *
 
 Import("env")
 
-env_jasper = env.Clone()
+env_sprite_normals = env.Clone()
 flags = []
-for flag in env_jasper["CXXFLAGS"]:
+for flag in env_sprite_normals["CXXFLAGS"]:
     if flag in ("-std=gnu++17", "-fno-exceptions"):
         continue
     flags.append(flag)
 flags += ["-std=gnu++20", "-fexceptions", "-ffp-contract=off"]
-env_jasper.Replace(CXXFLAGS=flags)
-env_jasper.Prepend(CPPPATH=["#modules/jasper_tools", "#modules/jasper_tools/thirdparty"])
+env_sprite_normals.Replace(CXXFLAGS=flags)
+env_sprite_normals.Prepend(CPPPATH=["#modules/sprite_normals", "#modules/sprite_normals/thirdparty"])
 
 module_obj = []
-env_jasper.add_source_files(module_obj, "texsynth/*.cpp")
-env_jasper.add_source_files(module_obj, "spritenormals/*.cpp")
+env_sprite_normals.add_source_files(module_obj, "texsynth/*.cpp")
+env_sprite_normals.add_source_files(module_obj, "spritenormals/*.cpp")
 if env["target"] not in ("template_release", "template_debug"):
-    env_jasper.add_source_files(module_obj, "mcp/mcp_tools_normals.cpp")
+    env_sprite_normals.add_source_files(module_obj, "mcp/mcp_tools_normals.cpp")
 env.modules_sources += module_obj

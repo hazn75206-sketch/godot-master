@@ -2391,11 +2391,11 @@ License: Zlib
     misrepresented as being the original software.
  3. This notice may not be removed or altered from any source distribution.
 
-JasperEngine normal map tools (modules/jasper_tools)
+JasperEngine normal map tools (modules/sprite_normals)
  Copyright (c) 2026 Eduardo Doria and contributors
  Copyright (c) 2026 JasperDev
  Sprite normal map generator based on spritefusion-sprite-normals,
  Copyright (c) 2026 Hugo Duprez
- Released under the MIT License; see modules/jasper_tools/LICENSE.txt,
- modules/jasper_tools/spritenormals/LICENSE-spritefusion-sprite-normals.txt and
- modules/jasper_tools/thirdparty/NOTICE.txt for third-party notices.
+ Released under the MIT License; see modules/sprite_normals/LICENSE.txt,
+ modules/sprite_normals/spritenormals/LICENSE-spritefusion-sprite-normals.txt and
+ modules/sprite_normals/thirdparty/NOTICE.txt for third-party notices.

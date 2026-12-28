@@ -17,7 +17,7 @@
 #include <thread>
 #include <vector>
 
-namespace jasperengine::editor::spritenormals::detail {
+namespace sprite_normals::detail {
 
     // How a field reads outside itself
     enum class Border { Zero, Wrap, Clamp };

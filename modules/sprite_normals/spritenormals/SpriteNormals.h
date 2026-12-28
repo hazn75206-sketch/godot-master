@@ -44,7 +44,7 @@
 #include <string>
 #include <vector>
 
-namespace jasperengine::editor::spritenormals {
+namespace sprite_normals {
 
     using Image = texsynth::Image;
 

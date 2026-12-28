@@ -23,7 +23,7 @@
 #include <thread>
 #include <unordered_map>
 
-namespace jasperengine::editor::spritenormals {
+namespace sprite_normals {
 
     using detail::Border;
     using detail::Field;

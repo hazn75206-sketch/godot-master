@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace jasperengine::editor::texsynth {
+namespace sprite_normals::texsynth {
 
 struct Image {
 	int width = 0;
@@ -28,4 +28,4 @@ struct Image {
 std::string describeFormat(const Image &p_image);
 Image toRgba8(const Image &p_image);
 
-} // namespace jasperengine::editor::texsynth
+} // namespace sprite_normals::texsynth

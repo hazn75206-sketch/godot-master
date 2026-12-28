@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "SynthImage.h"
 
-namespace jasperengine::editor::texsynth {
+namespace sprite_normals::texsynth {
 
 Image Image::make(int p_width, int p_height, int p_channels, int p_bit_depth) {
 	Image image;
@@ -54,4 +54,4 @@ Image toRgba8(const Image &p_image) {
 	return out;
 }
 
-} // namespace jasperengine::editor::texsynth
+} // namespace sprite_normals::texsynth

@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace jasperengine::editor::support {
+namespace sprite_normals::support {
 
     struct PixelProblem {
         std::string kind;      // stable machine-readable error name

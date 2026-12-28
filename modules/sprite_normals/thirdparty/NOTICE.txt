@@ -1,4 +1,4 @@
-Third-party components included in modules/jasper_tools:
+Third-party components included in modules/sprite_normals:
 
 - nlohmann/json (thirdparty/json.hpp): MIT License, Copyright (c) 2013-2023 Niels Lohmann.
   https://github.com/nlohmann/json

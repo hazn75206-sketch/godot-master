@@ -9,7 +9,7 @@
 // is the same bits on any number of threads. Compiled with -ffp-contract=off (CMakeLists.txt).
 
 #include "SpriteNormalsField.h"
-#ifdef JASPERENGINE_TEST_RECEIPTS
+#ifdef SPRITE_NORMALS_TEST_RECEIPTS
     #include "../tests/support/CancelAtCheckpoint.h"
 #endif
 
@@ -20,7 +20,7 @@
 #include <limits>
 #include <utility>
 
-namespace jasperengine::editor::spritenormals::detail {
+namespace sprite_normals::detail {
 
     namespace {
 
@@ -384,8 +384,8 @@ namespace jasperengine::editor::spritenormals::detail {
         };
 
         solver.vcycle(0);
-#ifdef JASPERENGINE_TEST_RECEIPTS
-        jasperengine::editor::test::CancelAtCheckpoint::reach(cancel);
+#ifdef SPRITE_NORMALS_TEST_RECEIPTS
+        sprite_normals::test::CancelAtCheckpoint::reach(cancel);
 #endif
         byRows([&](size_t b, size_t e) { std::copy(z.begin() + static_cast<std::ptrdiff_t>(b), z.begin() + static_cast<std::ptrdiff_t>(e), p.begin() + static_cast<std::ptrdiff_t>(b)); });
         double rz = solver.rowSum(L, rowDot);

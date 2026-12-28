@@ -17,8 +17,8 @@
 
 namespace {
 
-namespace texsynth = jasperengine::editor::texsynth;
-using JasperProblem = jasperengine::editor::spritenormals::Problem;
+namespace texsynth = sprite_normals::texsynth;
+using NormalMapProblem = sprite_normals::Problem;
 
 String path_to_abs(const String &p_path) {
 	if (p_path.begins_with("res://") || p_path.begins_with("user://") || p_path.begins_with("/")) {
@@ -36,7 +36,7 @@ std::string to_std(const String &p_s) {
 	return std::string(utf8.get_data(), utf8.length());
 }
 
-nlohmann::json _problem_json(const JasperProblem &p_problem) {
+nlohmann::json _problem_json(const NormalMapProblem &p_problem) {
 	nlohmann::json j = { { "kind", p_problem.kind }, { "message", p_problem.message }, { "fix", p_problem.fix } };
 	if (!p_problem.field.empty()) {
 		j["field"] = p_problem.field;
@@ -62,16 +62,16 @@ Dictionary _normal_schema() {
 }
 
 Variant _normal_tool(const Dictionary &p_args) {
-	using namespace jasperengine::editor::spritenormals;
+	using namespace sprite_normals;
 	const String source_arg = p_args.get("source", String());
 	if (source_arg.is_empty()) {
 		return mcp_tool_ret_error("source wajib diisi");
 	}
-	Ref<Image> color = Image::load_from_file(path_to_abs(source_arg));
+	Ref<::Image> color = ::Image::load_from_file(path_to_abs(source_arg));
 	if (color.is_null() || color->is_empty()) {
 		return mcp_tool_ret_error("gagal membaca gambar: " + source_arg + " (gunakan PNG atau format gambar yang didukung Godot)");
 	}
-	color->convert(Image::FORMAT_RGBA8);
+	color->convert(::Image::FORMAT_RGBA8);
 	const int color_width = color->get_width();
 	const int color_height = color->get_height();
 	Vector<uint8_t> rgba = color->get_data();
@@ -150,7 +150,7 @@ Variant _normal_tool(const Dictionary &p_args) {
 	Vector<uint8_t> out_bytes;
 	out_bytes.resize(static_cast<int>(result.normal.data.size()));
 	std::memcpy(out_bytes.ptrw(), result.normal.data.data(), result.normal.data.size());
-	Ref<Image> out_image = Image::create_from_data(result.normal.width, result.normal.height, false, Image::FORMAT_RGBA8, out_bytes);
+	Ref<::Image> out_image = ::Image::create_from_data(result.normal.width, result.normal.height, false, ::Image::FORMAT_RGBA8, out_bytes);
 	if (out_image.is_null() || out_image->save_png(out_path) != OK) {
 		return mcp_tool_ret_error("gagal menulis normal map ke " + out_path);
 	}
@@ -177,7 +177,7 @@ Variant _normal_tool(const Dictionary &p_args) {
 
 } // namespace
 
-void jasper_tools_register_mcp(McpServer *p_server) {
+void sprite_normals_register_mcp(McpServer *p_server) {
 	if (!p_server) {
 		return;
 	}

@@ -13,7 +13,7 @@
 #include <cmath>
 #include <limits>
 
-namespace jasperengine::editor::spritenormals::detail {
+namespace sprite_normals::detail {
 
     namespace {
 
