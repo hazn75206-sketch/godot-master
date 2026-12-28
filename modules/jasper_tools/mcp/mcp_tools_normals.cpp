@@ -5,39 +5,26 @@
 #include "core/config/project_settings.h"
 #include "core/io/image.h"
 #include "core/string/ustring.h"
-#include "core/variant/dictionary.h"
 #include "core/variant/array.h"
+#include "core/variant/dictionary.h"
 
-#include "editor/sprite_core.h"
 #include "spritenormals/SpriteNormals.h"
-#include "util/PngWriter.h"
 
 #include "json.hpp"
 
 #include <cstring>
-#include <filesystem>
 #include <string>
 
 namespace {
 
-namespace pixelart = jasperengine::editor::pixelart;
-namespace draw = pixelart::draw;
-namespace ase = pixelart::aseprite;
 namespace texsynth = jasperengine::editor::texsynth;
-using pixelart::PixelProblem;
-
-using namespace jasper_tools;
+using JasperProblem = jasperengine::editor::spritenormals::Problem;
 
 String path_to_abs(const String &p_path) {
 	if (p_path.begins_with("res://") || p_path.begins_with("user://") || p_path.begins_with("/")) {
 		return ProjectSettings::get_singleton()->globalize_path(p_path);
 	}
 	return ProjectSettings::get_singleton()->globalize_path("res://" + p_path);
-}
-
-std::filesystem::path fs_path(const String &p_path) {
-	const CharString utf8 = path_to_abs(p_path).utf8();
-	return std::filesystem::path(std::string(utf8.get_data(), utf8.length()));
 }
 
 String to_gstr(const std::string &p_s) {
@@ -47,6 +34,14 @@ String to_gstr(const std::string &p_s) {
 std::string to_std(const String &p_s) {
 	const CharString utf8 = p_s.utf8();
 	return std::string(utf8.get_data(), utf8.length());
+}
+
+nlohmann::json _problem_json(const JasperProblem &p_problem) {
+	nlohmann::json j = { { "kind", p_problem.kind }, { "message", p_problem.message }, { "fix", p_problem.fix } };
+	if (!p_problem.field.empty()) {
+		j["field"] = p_problem.field;
+	}
+	return j;
 }
 
 Dictionary _normal_schema() {
@@ -63,7 +58,6 @@ Dictionary _normal_schema() {
 	for (const String &key : { "quantize_directions", "quantize_tilts" }) {
 		props[key] = Dictionary{ { "type", "integer" } };
 	}
-	props["overrides"] = Dictionary{ { "type", "object" } };
 	return Dictionary{ { "type", "object" }, { "properties", props }, { "required", Array{ "source" } } };
 }
 
@@ -73,15 +67,18 @@ Variant _normal_tool(const Dictionary &p_args) {
 	if (source_arg.is_empty()) {
 		return mcp_tool_ret_error("source wajib diisi");
 	}
-	draw::SpriteDoc sprite;
-	PixelProblem problem;
-	if (!spriteRead(fs_path(source_arg), sprite, problem, false)) {
-		return mcp_tool_ret_error(to_gstr(problem.kind + ": " + problem.message));
+	Ref<Image> color = Image::load_from_file(path_to_abs(source_arg));
+	if (color.is_null() || color->is_empty()) {
+		return mcp_tool_ret_error("gagal membaca gambar: " + source_arg + " (gunakan PNG atau format gambar yang didukung Godot)");
 	}
-	if (sprite.doc.frameCount() <= 0) {
-		return mcp_tool_ret_error("sprite tidak memiliki frame");
+	color->convert(Image::FORMAT_RGBA8);
+	const int color_width = color->get_width();
+	const int color_height = color->get_height();
+	Vector<uint8_t> rgba = color->get_data();
+	if (color_width <= 0 || color_height <= 0 || rgba.size() != color_width * color_height * 4) {
+		return mcp_tool_ret_error("format gambar tidak didukung untuk generator normal map");
 	}
-	const pixelart::PixelImage color_image = ase::renderFrame(sprite.doc, 0);
+
 	const String preset_name = p_args.get("preset", String("default"));
 	Settings settings = presetSettings(Preset::Default);
 	Preset preset = Preset::Default;
@@ -128,11 +125,11 @@ Variant _normal_tool(const Dictionary &p_args) {
 	if (p_args.has("quantize_rotation_deg")) settings.quantize.rotationDeg = float(p_args["quantize_rotation_deg"]);
 
 	Request request;
-	request.color = texsynth::Image::make(color_image.width(), color_image.height(), 4, 8);
+	request.color = texsynth::Image::make(color_width, color_height, 4, 8);
 	if (request.color.empty()) {
 		return mcp_tool_ret_error("gagal menyiapkan gambar");
 	}
-	std::memcpy(request.color.data.data(), color_image.pixels().data(), color_image.pixels().size());
+	std::memcpy(request.color.data.data(), rgba.ptr(), static_cast<size_t>(rgba.size()));
 	request.settings = settings;
 	request.shapeNormals = bool(p_args.get("shape_normals", false));
 
@@ -147,20 +144,17 @@ Variant _normal_tool(const Dictionary &p_args) {
 	}
 	String save_arg = p_args.get("save_path", String());
 	if (save_arg.is_empty()) {
-		save_arg = source_arg;
-		if (save_arg.get_extension().to_lower() == "aseprite" || save_arg.get_extension().to_lower() == "ase") {
-			save_arg = save_arg.get_basename();
-		} else if (save_arg.get_extension().to_lower() == "png") {
-			save_arg = save_arg.get_basename();
-		}
-		save_arg += "_normal.png";
+		save_arg = source_arg.get_basename() + "_normal.png";
 	}
-	const std::filesystem::path out_path = fs_path(save_arg);
-	const bool written = jasperengine::editor::writePng(out_path, result.normal.width, result.normal.height, 4, result.normal.data.data(), result.normal.width * 4);
-	if (!written) {
-		return mcp_tool_ret_error("gagal menulis normal map");
+	const String out_path = path_to_abs(save_arg);
+	Vector<uint8_t> out_bytes;
+	out_bytes.resize(static_cast<int>(result.normal.data.size()));
+	std::memcpy(out_bytes.ptrw(), result.normal.data.data(), result.normal.data.size());
+	Ref<Image> out_image = Image::create_from_data(result.normal.width, result.normal.height, false, Image::FORMAT_RGBA8, out_bytes);
+	if (out_image.is_null() || out_image->save_png(out_path) != OK) {
+		return mcp_tool_ret_error("gagal menulis normal map ke " + out_path);
 	}
-	const std::string saved_path = to_std(path_to_abs(save_arg));
+	const std::string saved_path = to_std(out_path);
 	nlohmann::json out = {
 		{ "status", toString(result.status) },
 		{ "saved", saved_path },
@@ -171,7 +165,7 @@ Variant _normal_tool(const Dictionary &p_args) {
 		{ "seconds", result.seconds }
 	};
 	for (const Problem &w : result.warnings) {
-		out["warnings"].push_back(problemJson(w));
+		out["warnings"].push_back(_problem_json(w));
 	}
 	Dictionary ret;
 	Array content;
@@ -183,9 +177,9 @@ Variant _normal_tool(const Dictionary &p_args) {
 
 } // namespace
 
-void jasper_register_normal_tools(McpServer *p_server) {
+void jasper_tools_register_mcp(McpServer *p_server) {
 	if (!p_server) {
 		return;
 	}
-	p_server->register_tool("generate_sprite_normals", "Buat normal map dari sprite/frame atau PNG. Args: source, save_path, preset (soft|default|crisp|detailed|chunky|toon|painted|props|tile|stones), strength, detail, smoothing, volume, softness, alpha_threshold, radius, profile, edges, directx, height, gaps_share, quantize_directions, quantize_tilts.", _normal_schema(), _normal_tool);
+	p_server->register_tool("generate_sprite_normals", "Buat normal map dari gambar PNG/JPG/WebP. Args: source, save_path, preset (soft|default|crisp|detailed|chunky|toon|painted|props|tile|stones), strength, detail, smoothing, volume, softness, alpha_threshold, radius, profile, edges, directx, height, gaps_share, quantize_directions, quantize_tilts.", _normal_schema(), _normal_tool);
 }

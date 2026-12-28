@@ -14,21 +14,8 @@ env_jasper.Replace(CXXFLAGS=flags)
 env_jasper.Prepend(CPPPATH=["#modules/jasper_tools", "#modules/jasper_tools/thirdparty"])
 
 module_obj = []
-
-env_third = env_jasper.Clone()
-env_third.disable_warnings()
-env_third.add_source_files(module_obj, "thirdparty/stb_impl.cpp")
-env_third.add_source_files(module_obj, "thirdparty/miniz.c")
-
-env_jasper.add_source_files(module_obj, "pixelart/*.cpp")
-env_jasper.add_source_files(module_obj, "pixelart/aseprite/*.cpp")
-env_jasper.add_source_files(module_obj, "draw/*.cpp")
 env_jasper.add_source_files(module_obj, "texsynth/*.cpp")
 env_jasper.add_source_files(module_obj, "spritenormals/*.cpp")
-env_jasper.add_source_files(module_obj, "asset/*.cpp")
-env_jasper.add_source_files(module_obj, "util/*.cpp")
 if env["target"] not in ("template_release", "template_debug"):
-    env_jasper.add_source_files(module_obj, "*.cpp")
-    env_jasper.add_source_files(module_obj, "editor/*.cpp")
-    env_jasper.add_source_files(module_obj, "mcp/*.cpp")
+    env_jasper.add_source_files(module_obj, "mcp/mcp_tools_normals.cpp")
 env.modules_sources += module_obj
