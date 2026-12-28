@@ -11,6 +11,7 @@
 #include "core/io/image.h"
 #include "core/config/project_settings.h"
 #include "core/string/ustring.h"
+#include "scene/gui/file_dialog.h"
 #include "scene/gui/margin_container.h"
 #include "scene/gui/separator.h"
 #include "scene/resources/style_box_flat.h"
@@ -262,7 +263,7 @@ void JasperSpriteEditor::_build_ui() {
 
 	color_button = memnew(ColorPickerButton);
 	color_button->set_custom_minimum_size(Vector2(48, 0));
-	color_button->set_color(selected_color);
+	color_button->set_pick_color(selected_color);
 	color_button->connect("color_changed", callable_mp(this, &JasperSpriteEditor::_on_color_changed));
 	toolbar->add_child(color_button);
 
@@ -424,9 +425,9 @@ void JasperSpriteEditor::_refresh_ui() {
 			swatch->set_tooltip_text(vformat("Indeks %d", i));
 			Ref<StyleBoxFlat> style = memnew(StyleBoxFlat);
 			style->set_bg_color(c);
-			swatch->add_theme_stylebox_override("normal", style);
-			swatch->add_theme_stylebox_override("hover", style);
-			swatch->add_theme_stylebox_override("pressed", style);
+			swatch->add_theme_style_override("normal", style);
+			swatch->add_theme_style_override("hover", style);
+			swatch->add_theme_style_override("pressed", style);
 			swatch->connect("pressed", callable_mp(this, &JasperSpriteEditor::_on_color_changed).bind(c));
 			palette_row->add_child(swatch);
 		}
@@ -545,7 +546,7 @@ void JasperSpriteEditor::pick_color_at(int p_x, int p_y) {
 	const PixelRgba c = image.at(p_x, p_y);
 	selected_color = Color(c[0] / 255.0f, c[1] / 255.0f, c[2] / 255.0f, c[3] / 255.0f);
 	if (color_button) {
-		color_button->set_color(selected_color);
+		color_button->set_pick_color(selected_color);
 	}
 	_set_status(vformat("Warna: #%02x%02x%02x%02x", c[0], c[1], c[2], c[3]));
 }
@@ -687,8 +688,8 @@ void JasperSpriteEditor::_on_frame_changed(double p_value) {
 
 void JasperSpriteEditor::_on_color_changed(const Color &p_color) {
 	selected_color = p_color;
-	if (color_button && color_button->get_color() != p_color) {
-		color_button->set_color(p_color);
+	if (color_button && color_button->get_pick_color() != p_color) {
+		color_button->set_pick_color(p_color);
 	}
 }
 
