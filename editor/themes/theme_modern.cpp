@@ -50,6 +50,10 @@ static Color _get_base_color(EditorThemeManager::ThemeConfiguration &p_config, f
 	return color;
 }
 
+static Color _get_selection_color(const EditorThemeManager::ThemeConfiguration &p_config) {
+	return p_config.accent_color.darkened(0.22);
+}
+
 void ThemeModern::populate_shared_styles(const Ref<EditorTheme> &p_theme, EditorThemeManager::ThemeConfiguration &p_config) {
 	// Colors.
 	{
@@ -120,13 +124,13 @@ void ThemeModern::populate_shared_styles(const Ref<EditorTheme> &p_theme, Editor
 
 		// Font colors.
 
-		p_config.font_color = p_config.mono_color_font * Color(1, 1, 1, 0.75);
-		p_config.font_secondary_color = p_config.mono_color_font * Color(1, 1, 1, 0.55);
+		p_config.font_color = p_config.mono_color_font * Color(1, 1, 1, p_config.dark_theme ? 0.82 : 0.75);
+		p_config.font_secondary_color = p_config.mono_color_font * Color(1, 1, 1, p_config.dark_theme ? 0.62 : 0.55);
 		p_config.font_focus_color = p_config.mono_color_font;
 		p_config.font_hover_color = p_config.mono_color_font * Color(1, 1, 1, 0.85);
 		p_config.font_pressed_color = p_config.mono_color_font * Color(1, 1, 1, 0.85);
 		p_config.font_hover_pressed_color = p_config.mono_color_font;
-		p_config.font_disabled_color = p_config.mono_color_font * Color(1, 1, 1, p_config.dark_icon_and_font ? 0.35 : 0.5);
+		p_config.font_disabled_color = p_config.mono_color_font * Color(1, 1, 1, p_config.dark_icon_and_font ? 0.42 : 0.5);
 		p_config.font_readonly_color = Color(p_config.mono_color_font.r, p_config.mono_color_font.g, p_config.mono_color_font.b, 0.45);
 		p_config.font_placeholder_color = p_config.font_disabled_color;
 		p_config.font_outline_color = Color(1, 1, 1, 0);
@@ -199,18 +203,24 @@ void ThemeModern::populate_shared_styles(const Ref<EditorTheme> &p_theme, Editor
 
 		p_config.button_normal_color = _get_base_color(p_config, -2.0, 0.85);
 		p_config.button_hover_color = _get_base_color(p_config, -2.9, 0.75);
-		p_config.button_pressed_color = _get_base_color(p_config, -3.2, 0.75);
+		p_config.button_pressed_color = p_config.dark_theme ? _get_base_color(p_config, -0.8, 0.75) : _get_base_color(p_config, -3.2, 0.75);
 		p_config.button_disabled_color = _get_base_color(p_config, -1.4, 0.75);
-		p_config.button_border_normal_color = _get_base_color(p_config, -2.5, 0.75);
-		p_config.button_border_hover_color = _get_base_color(p_config, -3.4, 0.75);
-		p_config.button_border_pressed_color = _get_base_color(p_config, -3.7, 0.75);
+		if (p_config.dark_theme) {
+			p_config.button_border_normal_color = _get_base_color(p_config, 2.2, 0.9);
+			p_config.button_border_hover_color = _get_base_color(p_config, 1.9, 0.9);
+			p_config.button_border_pressed_color = _get_base_color(p_config, 2.5, 0.9);
+		} else {
+			p_config.button_border_normal_color = _get_base_color(p_config, -2.5, 0.75);
+			p_config.button_border_hover_color = _get_base_color(p_config, -3.4, 0.75);
+			p_config.button_border_pressed_color = _get_base_color(p_config, -3.7, 0.75);
+		}
 
 		p_config.flat_button_hover_color = _get_base_color(p_config, -1.2, 0.75);
 		p_config.flat_button_pressed_color = _get_base_color(p_config, -2.0, 0.75);
 		p_config.flat_button_hover_pressed_color = _get_base_color(p_config, -2.4, 0.75);
 
 		p_config.shadow_color = Color(0, 0, 0, p_config.dark_theme ? 0.3 : 0.1);
-		p_config.selection_color = p_config.accent_color * Color(1, 1, 1, 0.4);
+		p_config.selection_color = p_config.accent_color * Color(1, 1, 1, 0.55);
 		p_config.disabled_border_color = p_config.mono_color.inverted().lerp(p_config.base_color, 0.7);
 		p_config.disabled_bg_color = p_config.mono_color.inverted().lerp(p_config.base_color, 0.9);
 		p_config.separator_color = p_config.dark_theme ? Color(0, 0, 0, 0.4) : Color(0, 0, 0, 0.2);
@@ -289,9 +299,9 @@ void ThemeModern::populate_shared_styles(const Ref<EditorTheme> &p_theme, Editor
 			p_config.button_style->set_content_margin_individual(EDSCALE_RND(p_config.base_margin * 2), EDSCALE_RND(p_config.base_margin * 1.5), EDSCALE_RND(p_config.base_margin * 2), EDSCALE_RND(p_config.base_margin * 1.5));
 			p_config.button_style->set_bg_color(p_config.button_normal_color);
 			p_config.button_style->set_border_width_all(EDSCALE_RND(1));
-			p_config.button_style->set_shadow_color(p_config.dark_theme ? Color(0, 0, 0, 0.005) : Color(1, 1, 1, 0.005));
-			p_config.button_style->set_shadow_size(EDSCALE_RND(8));
-			p_config.button_style->set_shadow_offset(Vector2(0, EDSCALE_RND(4)));
+			p_config.button_style->set_shadow_color(Color(0, 0, 0, 0));
+			p_config.button_style->set_shadow_size(0);
+			p_config.button_style->set_shadow_offset(Vector2(0, 0));
 			if (p_config.draw_extra_borders) {
 				p_config.button_style->set_border_color(p_config.extra_border_color_1);
 			} else {
@@ -388,7 +398,7 @@ void ThemeModern::populate_shared_styles(const Ref<EditorTheme> &p_theme, Editor
 			const int content_panel_margin = EDSCALE_RND(p_config.base_margin) + p_config.border_width;
 
 			p_config.content_panel_style = p_config.base_style->duplicate();
-			p_config.content_panel_style->set_border_color(p_config.dark_color_3);
+			p_config.content_panel_style->set_border_color(p_config.surface_lowest_color);
 			p_config.content_panel_style->set_border_width_all(p_config.border_width);
 			p_config.content_panel_style->set_border_width(Side::SIDE_TOP, 0);
 			p_config.content_panel_style->set_corner_radius(CORNER_TOP_LEFT, 0);
@@ -412,7 +422,7 @@ void ThemeModern::populate_shared_styles(const Ref<EditorTheme> &p_theme, Editor
 				p_config.tree_panel_style->set_border_width_all(EDSCALE_RND(1));
 				p_config.tree_panel_style->set_border_color(p_config.extra_border_color_2);
 			} else {
-				p_config.tree_panel_style->set_border_color(p_config.dark_color_3);
+				p_config.tree_panel_style->set_border_color(p_config.surface_lowest_color);
 			}
 		}
 	}
@@ -706,14 +716,18 @@ void ThemeModern::populate_standard_styles(const Ref<EditorTheme> &p_theme, Edit
 			p_theme->set_stylebox("hovered_dimmed", "Tree", style_tree_hover);
 			p_theme->set_stylebox("custom_button_hover", "Tree", style_tree_hover);
 
+			const Color selection_color = _get_selection_color(p_config);
+
 			Ref<StyleBoxFlat> style_tree_selected = p_config.flat_button_pressed->duplicate();
 			style_tree_selected->set_content_margin_all(0);
+			style_tree_selected->set_bg_color(selection_color);
 
 			p_theme->set_stylebox("selected", "Tree", style_tree_selected);
 			p_theme->set_stylebox("selected_focus", "Tree", p_config.focus_style);
 
 			Ref<StyleBoxFlat> style_tree_hovered_selected = p_config.flat_button_hover_pressed->duplicate();
 			style_tree_hovered_selected->set_content_margin_all(0);
+			style_tree_hovered_selected->set_bg_color(selection_color.lightened(0.08));
 
 			p_theme->set_stylebox("hovered_selected", "Tree", style_tree_hovered_selected);
 			p_theme->set_stylebox("hovered_selected_focus", "Tree", p_config.focus_style);
@@ -743,10 +757,10 @@ void ThemeModern::populate_standard_styles(const Ref<EditorTheme> &p_theme, Edit
 			style_project_list_hover->set_content_margin_all(0);
 
 			Ref<StyleBoxFlat> style_project_list_selected = style_project_list_hover->duplicate();
-			style_project_list_selected->set_bg_color(_get_base_color(p_config, -1.0, 0.75));
+			style_project_list_selected->set_bg_color(_get_selection_color(p_config));
 
 			Ref<StyleBoxFlat> style_project_list_hover_pressed = style_project_list_selected->duplicate();
-			style_project_list_hover_pressed->set_bg_color(_get_base_color(p_config, -1.2, 0.75));
+			style_project_list_hover_pressed->set_bg_color(_get_selection_color(p_config).lightened(0.08));
 
 			p_theme->set_stylebox("hovered", "ProjectList", style_project_list_hover);
 			p_theme->set_stylebox("selected", "ProjectList", style_project_list_selected);
@@ -764,14 +778,19 @@ void ThemeModern::populate_standard_styles(const Ref<EditorTheme> &p_theme, Edit
 			Ref<StyleBoxFlat> style_itemlist_cursor = p_config.base_style->duplicate();
 			style_itemlist_cursor->set_bg_color(p_config.mono_color * Color(1, 1, 1, 0.04));
 
+			Ref<StyleBoxFlat> style_itemlist_selected = p_config.flat_button_pressed->duplicate();
+			style_itemlist_selected->set_bg_color(_get_selection_color(p_config));
+			Ref<StyleBoxFlat> style_itemlist_hovered_selected = p_config.flat_button_hover_pressed->duplicate();
+			style_itemlist_hovered_selected->set_bg_color(_get_selection_color(p_config).lightened(0.08));
+
 			p_theme->set_stylebox(SceneStringName(panel), "ItemList", style_itemlist_bg);
 			p_theme->set_stylebox("focus", "ItemList", p_config.focus_style);
 			p_theme->set_stylebox("cursor", "ItemList", style_itemlist_cursor);
 			p_theme->set_stylebox("cursor_unfocused", "ItemList", style_itemlist_cursor);
 			p_theme->set_stylebox("selected_focus", "ItemList", p_config.focus_style);
-			p_theme->set_stylebox("selected", "ItemList", p_config.flat_button_pressed);
+			p_theme->set_stylebox("selected", "ItemList", style_itemlist_selected);
 			p_theme->set_stylebox("hovered", "ItemList", p_config.flat_button_hover);
-			p_theme->set_stylebox("hovered_selected", "ItemList", p_config.flat_button_hover_pressed);
+			p_theme->set_stylebox("hovered_selected", "ItemList", style_itemlist_hovered_selected);
 			p_theme->set_stylebox("hovered_selected_focus", "ItemList", p_config.focus_style);
 			p_theme->set_color(SceneStringName(font_color), "ItemList", p_config.font_color);
 			p_theme->set_color("font_hovered_color", "ItemList", p_config.font_hover_color);
@@ -795,25 +814,31 @@ void ThemeModern::populate_standard_styles(const Ref<EditorTheme> &p_theme, Edit
 
 	// TabBar & TabContainer.
 	{
+		const Color tab_unselected_color = p_config.base_color.darkened(0.14);
+		const Color tab_hovered_color = p_config.base_color.lightened(0.07);
+		const Color tabbar_background_color = p_config.base_color.darkened(0.24);
+
 		Ref<StyleBoxFlat> style_tab_selected = p_config.base_style->duplicate();
 		style_tab_selected->set_content_margin_individual(EDSCALE_RND(p_config.base_margin * 4), EDSCALE_RND(p_config.base_margin * 2.1), EDSCALE_RND(p_config.base_margin * 4), EDSCALE_RND(p_config.base_margin * 2.1));
 		style_tab_selected->set_corner_radius_individual(EDSCALE_RND(p_config.corner_radius), EDSCALE_RND(p_config.corner_radius), 0, 0);
+		style_tab_selected->set_border_color(p_config.accent_color);
+		style_tab_selected->set_border_width(SIDE_TOP, MAX(1, EDSCALE_RND(2)));
 
 		Ref<StyleBoxFlat> style_tab_focus = style_tab_selected->duplicate();
 		style_tab_focus->set_bg_color(p_config.base_color);
 		style_tab_focus->set_border_color(p_config.accent_color);
 
 		Ref<StyleBoxFlat> style_tab_unselected = style_tab_selected->duplicate();
-		style_tab_unselected->set_bg_color(p_config.surface_lowest_color);
+		style_tab_unselected->set_bg_color(tab_unselected_color);
 		style_tab_unselected->set_border_width_all(0);
 
 		Ref<StyleBoxFlat> style_tab_hovered = style_tab_unselected->duplicate();
-		style_tab_hovered->set_bg_color(p_config.surface_base_color * Color(1, 1, 1, 0.6));
+		style_tab_hovered->set_bg_color(tab_hovered_color);
 
 		Color drop_mark_color = p_config.dark_color_2.lerp(p_config.accent_color, 0.75);
 
 		Ref<StyleBoxFlat> style_tabbar_background = p_config.base_style->duplicate();
-		style_tabbar_background->set_bg_color(p_config.surface_lowest_color);
+		style_tabbar_background->set_bg_color(tabbar_background_color);
 		style_tabbar_background->set_corner_radius(CORNER_BOTTOM_LEFT, 0);
 		style_tabbar_background->set_corner_radius(CORNER_BOTTOM_RIGHT, 0);
 		style_tabbar_background->set_content_margin_individual(0, 0, EDSCALE_RND(p_config.base_margin * 0.25), 0);

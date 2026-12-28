@@ -358,8 +358,8 @@ EditorThemeManager::ThemeConfiguration EditorThemeManager::_create_theme_config(
 				preset_base_color = Color(0.89, 0.86, 0.79);
 				preset_contrast = light_contrast;
 			} else { // Default
-				preset_accent_color = Color(0.337, 0.62, 1.0);
-				preset_base_color = Color(0.161, 0.161, 0.161);
+				preset_accent_color = Color::hex(0x3a79bbff);
+				preset_base_color = Color::hex(0x383838ff);
 			}
 
 			config.accent_color = preset_accent_color;
