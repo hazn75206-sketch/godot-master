@@ -304,11 +304,6 @@ Comment: Vazirmatn font
 Copyright: 2015, The Vazirmatn Project Authors.
 License: OFL-1.1
 
-Files: editor/icons/*.svg (Font Awesome 6 Free Solid glyph outlines)
-Comment: Font Awesome Free icons
-Copyright: Fonticons, Inc.
-License: CC-BY-4.0
-
 Files: thirdparty/freetype/*
 Comment: The FreeType Project
 Copyright: 1996-2026, David Turner, Robert Wilhelm, and Werner Lemberg.
