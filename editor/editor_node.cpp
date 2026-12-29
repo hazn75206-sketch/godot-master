@@ -1098,6 +1098,7 @@ void EditorNode::_notification(int p_what) {
 				bottom_docks.append(dock->get_effective_layout_key());
 			}
 			default_layout->set_value("docks", "dock_9", String(",").join(bottom_docks));
+			default_layout->set_value("docks", "dock_9_selected_tab_idx", 0);
 
 			RenderingServer::get_singleton()->viewport_set_disable_2d(get_scene_root()->get_viewport_rid(), true);
 			RenderingServer::get_singleton()->viewport_set_environment_mode(get_viewport()->get_viewport_rid(), RSE::VIEWPORT_ENVIRONMENT_DISABLED);

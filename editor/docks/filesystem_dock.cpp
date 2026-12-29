@@ -240,7 +240,10 @@ Ref<Texture2D> FileSystemDock::_get_tree_item_icon(bool p_is_valid, const String
 
 Ref<Texture2D> FileSystemDock::_get_folder_icon(bool p_has_custom_color) const {
 	if (!p_has_custom_color && has_theme_icon(SNAME("FolderYellow"), EditorStringName(EditorIcons))) {
-		return get_editor_theme_icon(SNAME("FolderYellow"));
+		Ref<Texture2D> icon = get_editor_theme_icon(SNAME("FolderYellow"));
+		if (icon.is_valid()) {
+			return icon;
+		}
 	}
 	return get_editor_theme_icon(SNAME("Folder"));
 }
@@ -4528,7 +4531,7 @@ void FileSystemDock::update_layout(EditorDock::DockLayout p_layout, int p_slot) 
 
 		set_display_mode(new_display_mode);
 		set_file_list_display_mode(new_file_display_mode);
-		set_custom_minimum_size(Size2(0, 0));
+		set_custom_minimum_size(Size2(0, 160) * EDSCALE);
 	}
 }
 

@@ -398,10 +398,6 @@ public:
 	float get_scanning_progress() const;
 	void scan();
 	void scan_changes();
-	// Targeted synchronous refresh for files known to have just been copied/moved/deleted
-	// by editor tools (e.g. File Manager). Imports files immediately and reloads cached
-	// resources; falls back to a full scan for new directories or while a scan is running.
-	void refresh_paths(const Vector<String> &p_paths);
 	void update_file(const String &p_file);
 	void update_files(const Vector<String> &p_script_paths);
 	HashSet<String> get_valid_extensions() const;

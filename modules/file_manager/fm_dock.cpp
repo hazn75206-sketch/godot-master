@@ -18,7 +18,6 @@
 #include "core/string/ustring.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
-#include "editor/file_system/editor_file_system.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/gui/editor_toaster.h"
 #include "editor/gui/progress_dialog.h"
@@ -2268,53 +2267,26 @@ bool McpFileManager::_is_project_path(const String &p_path) const {
 	return fm_path_inside_project(p_path);
 }
 
-void McpFileManager::_collect_path_files(const String &p_path, Vector<String> &r_files) const {
-	String path = fm_clean_path(p_path);
-	if (FileAccess::exists(path)) {
-		String ext = path.get_extension().to_lower();
-		if (ext != "import" && ext != "uid") {
-			r_files.push_back(path);
-		}
-		return;
-	}
-	if (DirAccess::exists(path)) {
-		Ref<DirAccess> d = DirAccess::open(path);
-		if (d.is_null()) {
+void McpFileManager::_hot_reload_paths(const Vector<String> &p_paths) {
+	for (const String &raw : p_paths) {
+		String path = fm_clean_path(raw);
+		if (!path.is_empty() && _is_project_path(path)) {
+			_queue_hot_reload();
 			return;
 		}
-		d->list_dir_begin();
-		String fn = d->get_next();
-		while (!fn.is_empty()) {
-			if (fn != "." && fn != "..") {
-				_collect_path_files(fm_join_path(path, fn), r_files);
-			}
-			fn = d->get_next();
-		}
-		d->list_dir_end();
 	}
 }
 
-void McpFileManager::_hot_reload_paths(const Vector<String> &p_paths) {
-	bool touches_project = false;
-	Vector<String> files;
-	for (const String &raw : p_paths) {
-		String path = fm_clean_path(raw);
-		if (path.is_empty()) {
-			continue;
-		}
-		if (_is_project_path(path)) {
-			touches_project = true;
-			_collect_path_files(path, files);
-		}
-	}
-	if (!touches_project) {
+void McpFileManager::_queue_hot_reload() {
+	if (hot_reload_queued) {
 		return;
 	}
-	EditorFileSystem *efs = EditorFileSystem::get_singleton();
-	if (efs && !files.is_empty()) {
-		efs->refresh_paths(files);
-	}
-	// Rescan for file/folder additions and removals and reload open scenes/settings.
+	hot_reload_queued = true;
+	callable_mp(this, &McpFileManager::_run_hot_reload).call_deferred();
+}
+
+void McpFileManager::_run_hot_reload() {
+	hot_reload_queued = false;
 	EditorNode *en = EditorNode::get_singleton();
 	if (en) {
 		en->refresh_external_changes();

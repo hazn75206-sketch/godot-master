@@ -2807,6 +2807,7 @@ void RichTextLabel::_notification(int p_what) {
 
 			show_selection_handle = false;
 			selection_handle_drag_type = SELECTION_HANDLE_NONE;
+			_hide_native_text_selection_action_mode();
 			native_text_selection_action_mode_active = false;
 			native_text_selection_action_mode_dismissed = false;
 
@@ -3572,7 +3573,7 @@ void RichTextLabel::_get_selection_handle_pos(ItemFrame *p_frame, int p_line, in
 	float vbegin = 0.0f;
 	float vsep = 0.0f;
 	if (vertical_alignment != VERTICAL_ALIGNMENT_TOP) {
-		float total_height = INT32_MAX;
+		float total_height = 0.0f;
 		{
 			MutexLock last_lock(main->lines[to_line - 1].text_buf->get_mutex());
 			if (theme_cache.line_separation < 0) {
@@ -9195,4 +9196,3 @@ RichTextLabel::~RichTextLabel() {
 	_stop_thread();
 	memdelete(main);
 }
-                                              

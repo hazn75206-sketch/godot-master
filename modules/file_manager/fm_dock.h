@@ -219,6 +219,7 @@ class McpFileManager : public PanelContainer {
 	Vector<String> shortcuts;
 	bool ui_built = false;
 	bool applying_theme_background = false;
+	bool hot_reload_queued = false;
 
 	void _build_ui();
 	void _update_controls();
@@ -290,8 +291,9 @@ class McpFileManager : public PanelContainer {
 	String _unique_copy_name(const String &p_src, const String &p_dst_dir) const;
 	String _join_path(const String &p_dir, const String &p_name) const;
 	Vector<String> _collect_conflicts(const Vector<String> &p_sources, const String &p_dst_dir, bool p_copy) const;
-	void _collect_path_files(const String &p_path, Vector<String> &r_files) const;
 	void _hot_reload_paths(const Vector<String> &p_paths);
+	void _queue_hot_reload();
+	void _run_hot_reload();
 	bool _is_project_path(const String &p_path) const;
 
 	// Drag/drop and preview.
