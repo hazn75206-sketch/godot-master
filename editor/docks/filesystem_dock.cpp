@@ -646,6 +646,7 @@ void FileSystemDock::_notification(int p_what) {
 			} else {
 				_update_tree(Vector<String>(), true);
 			}
+			update_tab_style();
 		} break;
 
 		case NOTIFICATION_INTERNAL_PROCESS: {
@@ -4531,7 +4532,7 @@ void FileSystemDock::update_layout(EditorDock::DockLayout p_layout, int p_slot) 
 
 		set_display_mode(new_display_mode);
 		set_file_list_display_mode(new_file_display_mode);
-		set_custom_minimum_size(Size2(0, 160) * EDSCALE);
+		set_custom_minimum_size(Size2(0, 200) * EDSCALE);
 	}
 }
 
