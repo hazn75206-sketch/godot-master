@@ -310,6 +310,8 @@ void McpFileList::_notification(int p_what) {
 			return;
 		}
 		_update_screen_preview();
+	} else if (p_what == NOTIFICATION_DRAW) {
+		_draw();
 	} else if (p_what == NOTIFICATION_DRAG_END) {
 		_clear_screen_preview();
 		cancel_drag_state();
@@ -380,7 +382,7 @@ void McpFileList::_start_drag() {
 	force_drag(dd, preview);
 }
 
-void McpFileList::_gui_input(const Ref<InputEvent> &p_event) {
+void McpFileList::gui_input(const Ref<InputEvent> &p_event) {
 	if (!panel || !panel->get_manager()) {
 		return;
 	}
@@ -663,7 +665,7 @@ void McpFilePanel::_apply_panel_style() {
 	sb->set_corner_radius_all(5);
 	sb->set_border_color(active ? accent : border);
 	sb->set_border_width_all(active ? 2 : 1);
-	add_theme_stylebox_override(SNAME("panel"), sb);
+	add_theme_style_override(SNAME("panel"), sb);
 	if (path_label) {
 		Color tc = fm_theme_text(this);
 		if (active) {
@@ -893,7 +895,7 @@ Vector<String> McpFilePanel::get_selected_paths() const {
 }
 
 void McpFilePanel::clear_selection() {
-	if (selection.empty()) {
+	if (selection.is_empty()) {
 		return;
 	}
 	selection.clear();
@@ -1049,7 +1051,7 @@ void McpFileManager::_apply_theme_background() {
 	Ref<StyleBox> bg = dialog_panel->duplicate();
 	bg->set_content_margin_all(0);
 	applying_theme_background = true;
-	add_theme_stylebox_override(SNAME("panel"), bg);
+	add_theme_style_override(SNAME("panel"), bg);
 	applying_theme_background = false;
 }
 
@@ -2743,7 +2745,7 @@ Control *McpFileManager::_create_drag_preview(const Vector<String> &p_paths) {
 	sb->set_border_width_all(1);
 	sb->set_corner_radius_all(6);
 	sb->set_content_margin_all(8.0f);
-	preview->add_theme_stylebox_override(SNAME("panel"), sb);
+	preview->add_theme_style_override(SNAME("panel"), sb);
 
 	HBoxContainer *row = memnew(HBoxContainer);
 	row->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);

@@ -31,6 +31,8 @@ struct McpFileEntry {
 };
 
 class McpFileList : public Control {
+	GDSOFTCLASS(McpFileList, Control);
+
 	McpFilePanel *panel = nullptr;
 	Timer *long_press_timer = nullptr;
 
@@ -56,9 +58,9 @@ class McpFileList : public Control {
 	void _handle_short_tap(int p_row, bool p_on_icon);
 
 protected:
-	void _notification(int p_what) override;
-	void _gui_input(const Ref<InputEvent> &p_event) override;
-	void _draw() override;
+	void _notification(int p_what);
+	virtual void gui_input(const Ref<InputEvent> &p_event) override;
+	void _draw();
 
 public:
 	McpFileList();
@@ -84,7 +86,6 @@ class McpFilePanel : public PanelContainer {
 	HashSet<String> selection;
 	int cursor_row = -1;
 	bool active = false;
-	int saved_scroll = 0;
 	int scroll_lock_count = 0;
 
 	void _on_header_gui_input(const Ref<InputEvent> &p_event);
@@ -117,7 +118,7 @@ public:
 
 	bool is_selected(const String &p_path) const { return selection.has(p_path); }
 	Vector<String> get_selected_paths() const;
-	bool has_selection() const { return !selection.empty(); }
+	bool has_selection() const { return !selection.is_empty(); }
 	void clear_selection();
 	void select_only(const String &p_path);
 	void toggle_selection(const String &p_path);
@@ -304,7 +305,7 @@ class McpFileManager : public PanelContainer {
 
 protected:
 	static void _bind_methods();
-	void _notification(int p_what) override;
+	void _notification(int p_what);
 
 public:
 	bool is_drag_move_mode() const { return drag_move_mode; }
