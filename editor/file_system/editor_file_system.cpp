@@ -1712,6 +1712,87 @@ String EditorFileSystem::_get_file_by_class_name(EditorFileSystemDirectory *p_di
 	return "";
 }
 
+void EditorFileSystem::refresh_paths(const Vector<String> &p_paths) {
+	if (!filesystem || p_paths.is_empty()) {
+		return;
+	}
+	if (first_scan || scanning || scanning_changes || thread_sources.is_started() || thread.is_started() || importing) {
+		scan_changes();
+		return;
+	}
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	HashSet<String> update_set;
+	bool need_scan = false;
+	for (const String &raw : p_paths) {
+		if (raw.is_empty()) {
+			continue;
+		}
+		String path = ps->localize_path(raw).simplify_path();
+		if (!path.begins_with("res://")) {
+			continue;
+		}
+		if (DirAccess::exists(path)) {
+			need_scan = true;
+			continue;
+		}
+		String ext = path.get_extension().to_lower();
+		if (!valid_extensions.has(ext)) {
+			continue;
+		}
+		if (!FileAccess::exists(path)) {
+			// Deletion of a known file.
+			update_set.insert(path);
+			continue;
+		}
+		if (!get_filesystem_path(path.get_base_dir())) {
+			need_scan = true;
+			continue;
+		}
+		update_set.insert(path);
+	}
+	Vector<String> entries;
+	for (const String &path : update_set) {
+		entries.push_back(path);
+	}
+	if (!entries.is_empty()) {
+		update_files(entries);
+	}
+	Vector<String> imports;
+	for (const String &path : entries) {
+		if (!FileAccess::exists(path)) {
+			continue;
+		}
+		if (ResourceFormatImporter::get_singleton()->get_importer_by_file(path).is_valid()) {
+			EditorFileSystemDirectory *dir = nullptr;
+			int idx = -1;
+			if (_find_file(path, &dir, idx)) {
+				imports.push_back(path);
+			} else {
+				need_scan = true;
+			}
+		}
+	}
+	if (!imports.is_empty()) {
+		// Synchronous import. Emits resources_reimporting/resources_reimported so
+		// open scenes and loaded resources are refreshed immediately.
+		reimport_files(imports);
+	} else if (!entries.is_empty()) {
+		_process_update_pending();
+		Vector<String> reloads;
+		for (const String &path : entries) {
+			if (FileAccess::exists(path) && ResourceCache::has(path)) {
+				reloads.push_back(path);
+			}
+		}
+		if (!reloads.is_empty()) {
+			emit_signal(SNAME("resources_reload"), reloads);
+		}
+	}
+	if (need_scan) {
+		scan_changes();
+	}
+}
+
 void EditorFileSystem::scan_changes() {
 	if (first_scan || // Prevent a premature changes scan from inhibiting the first full scan
 			scanning || scanning_changes || thread.is_started()) {

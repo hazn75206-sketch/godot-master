@@ -238,6 +238,22 @@ Ref<Texture2D> FileSystemDock::_get_tree_item_icon(bool p_is_valid, const String
 	}
 }
 
+Ref<Texture2D> FileSystemDock::_get_folder_icon(bool p_has_custom_color) const {
+	if (!p_has_custom_color && has_theme_icon(SNAME("FolderYellow"), EditorStringName(EditorIcons))) {
+		return get_editor_theme_icon(SNAME("FolderYellow"));
+	}
+	return get_editor_theme_icon(SNAME("Folder"));
+}
+
+bool FileSystemDock::_get_effective_folder_color(const String &p_dir, Color &r_color) const {
+	Color color = FileSystemDock::get_dir_icon_color(p_dir, Color(0, 0, 0, 0));
+	if (color.a > 0.0f) {
+		r_color = color;
+		return true;
+	}
+	return false;
+}
+
 void FileSystemDock::_create_tree(TreeItem *p_parent, EditorFileSystemDirectory *p_dir, const Vector<String> &p_uncollapsed_paths, const Vector<String> &p_selected_paths) {
 	// Create a tree item for the subdirectory.
 	TreeItem *subdirectory_item = tree->create_item(p_parent);
@@ -252,6 +268,8 @@ void FileSystemDock::_create_tree(TreeItem *p_parent, EditorFileSystemDirectory 
 	// Set custom folder color (if applicable).
 	bool has_custom_color = assigned_folder_colors.has(lpath);
 	Color custom_color = has_custom_color ? folder_colors[assigned_folder_colors[lpath]] : Color();
+	Color effective_color;
+	bool has_effective_custom_color = _get_effective_folder_color(lpath, effective_color);
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_RESOURCES);
 
 	if (has_custom_color) {
@@ -265,15 +283,17 @@ void FileSystemDock::_create_tree(TreeItem *p_parent, EditorFileSystemDirectory 
 				bool parent_has_custom_color = assigned_folder_colors.has(parent->get_metadata(0));
 				subdirectory_item->set_custom_bg_color(0, parent_has_custom_color ? parent_bg_color.darkened(ITEM_BG_DARK_SCALE) : parent_bg_color);
 				subdirectory_item->set_icon_modulate(0, parent->get_icon_modulate(0));
+			} else if (has_effective_custom_color) {
+				subdirectory_item->set_icon_modulate(0, editor_is_dark_icon_and_font ? effective_color : effective_color * ITEM_COLOR_SCALE);
 			} else {
-				subdirectory_item->set_icon_modulate(0, get_theme_color(SNAME("folder_icon_color"), SNAME("FileDialog")));
+				subdirectory_item->set_icon_modulate(0, Color(1, 1, 1, 1));
 			}
 		}
 	}
 
 	subdirectory_item->set_text(0, dname);
 	subdirectory_item->set_structured_text_bidi_override(0, TextServer::STRUCTURED_TEXT_FILE);
-	subdirectory_item->set_icon(0, get_editor_theme_icon(SNAME("Folder")));
+	subdirectory_item->set_icon(0, _get_folder_icon(has_effective_custom_color));
 	if (da->is_link(lpath)) {
 		subdirectory_item->set_icon_overlay(0, get_editor_theme_icon(SNAME("LinkOverlay")));
 		subdirectory_item->set_tooltip_text(0, vformat(TTR("Link to: %s"), da->read_link(lpath)));
@@ -430,8 +450,8 @@ void FileSystemDock::_update_tree(const Vector<String> &p_uncollapsed_paths, boo
 		return;
 	}
 
-	Ref<Texture2D> folder_icon = get_editor_theme_icon(SNAME("Folder"));
-	const Color default_folder_color = get_theme_color(SNAME("folder_icon_color"), SNAME("FileDialog"));
+	Ref<Texture2D> folder_icon = _get_folder_icon(false);
+	Ref<Texture2D> custom_folder_icon = _get_folder_icon(true);
 
 	const int icon_size = get_theme_constant(SNAME("class_icon_size"), EditorStringName(Editor));
 	for (const String &favorite : favorite_paths) {
@@ -445,11 +465,18 @@ void FileSystemDock::_update_tree(const Vector<String> &p_uncollapsed_paths, boo
 		if (favorite == "res://") {
 			text = "/";
 			icon = folder_icon;
-			color = default_folder_color;
+			color = Color(1, 1, 1, 1);
 		} else if (favorite.ends_with("/")) {
 			text = favorite.substr(0, favorite.length() - 1).get_file();
-			icon = folder_icon;
-			color = FileSystemDock::get_dir_icon_color(favorite, default_folder_color);
+			Color favorite_color;
+			bool has_favorite_color = _get_effective_folder_color(favorite, favorite_color);
+			icon = has_favorite_color ? custom_folder_icon : folder_icon;
+			if (has_favorite_color) {
+				favorite_color = editor_is_dark_icon_and_font ? favorite_color : favorite_color * ITEM_COLOR_SCALE;
+			} else {
+				favorite_color = Color(1, 1, 1, 1);
+			}
+			color = favorite_color;
 		} else {
 			text = favorite.get_file();
 			int index;
@@ -1101,7 +1128,6 @@ void FileSystemDock::_update_file_list(bool p_keep_selection, const Vector<Strin
 	String directory = current_path;
 
 	int thumbnail_size = thumbnail_size_setting * EDSCALE;
-	Ref<Texture2D> folder_thumbnail;
 	Ref<Texture2D> file_thumbnail;
 	Ref<Texture2D> file_thumbnail_broken;
 
@@ -1119,11 +1145,9 @@ void FileSystemDock::_update_file_list(bool p_keep_selection, const Vector<Strin
 		files->set_fixed_tag_icon_size(Size2(icon_size, icon_size));
 
 		if (thumbnail_size < 64) {
-			folder_thumbnail = get_editor_theme_icon(SNAME("FolderMediumThumb"));
 			file_thumbnail = get_editor_theme_icon(SNAME("FileMediumThumb"));
 			file_thumbnail_broken = get_editor_theme_icon(SNAME("FileDeadMediumThumb"));
 		} else {
-			folder_thumbnail = get_editor_theme_icon(SNAME("FolderBigThumb"));
 			file_thumbnail = get_editor_theme_icon(SNAME("FileBigThumb"));
 			file_thumbnail_broken = get_editor_theme_icon(SNAME("FileDeadBigThumb"));
 		}
@@ -1139,8 +1163,8 @@ void FileSystemDock::_update_file_list(bool p_keep_selection, const Vector<Strin
 
 	thumbnail_size_slider->set_visible(use_thumbnails);
 
-	Ref<Texture2D> folder_icon = (use_thumbnails) ? folder_thumbnail : get_theme_icon(SNAME("folder"), SNAME("FileDialog"));
-	const Color default_folder_color = get_theme_color(SNAME("folder_icon_color"), SNAME("FileDialog"));
+	Ref<Texture2D> folder_icon = _get_folder_icon(false);
+	Ref<Texture2D> custom_folder_icon = _get_folder_icon(true);
 
 	// Build the FileInfo list.
 	List<FileInfo> file_list;
@@ -1159,19 +1183,20 @@ void FileSystemDock::_update_file_list(bool p_keep_selection, const Vector<Strin
 				if (searched_tokens.is_empty() || _matches_all_search_tokens(text)) {
 					files->add_item(text, icon, true);
 					files->set_item_metadata(-1, favorite);
+					files->set_item_icon_modulate(-1, Color(1, 1, 1, 1));
 				}
 			} else if (favorite.ends_with("/")) {
 				text = favorite.substr(0, favorite.length() - 1).get_file();
-				icon = folder_icon;
+				Color folder_color;
+				bool has_folder_color = _get_effective_folder_color(favorite, folder_color);
+				icon = has_folder_color ? custom_folder_icon : folder_icon;
 				if (searched_tokens.is_empty() || _matches_all_search_tokens(text)) {
 					files->add_item(text, icon, true);
 					files->set_item_metadata(-1, favorite);
-
-					const Color folder_color = FileSystemDock::get_dir_icon_color(favorite, default_folder_color);
-					if (!editor_is_dark_icon_and_font && folder_color != default_folder_color) {
-						files->set_item_icon_modulate(-1, folder_color * ITEM_COLOR_SCALE);
+					if (has_folder_color) {
+						files->set_item_icon_modulate(-1, editor_is_dark_icon_and_font ? folder_color : folder_color * ITEM_COLOR_SCALE);
 					} else {
-						files->set_item_icon_modulate(-1, folder_color);
+						files->set_item_icon_modulate(-1, Color(1, 1, 1, 1));
 					}
 				}
 			} else {
@@ -1221,11 +1246,12 @@ void FileSystemDock::_update_file_list(bool p_keep_selection, const Vector<Strin
 		} else {
 			if (display_mode == DISPLAY_MODE_TREE_ONLY || always_show_folders) {
 				// Check for a folder color to inherit (if one is assigned).
-				const Color inherited_folder_color = FileSystemDock::get_dir_icon_color(directory, default_folder_color);
+				Color inherited_folder_color;
+				bool has_inherited_folder_color = _get_effective_folder_color(directory, inherited_folder_color);
 
 				// Display folders in the list.
 				if (directory != "res://") {
-					files->add_item("..", folder_icon, true);
+					files->add_item("..", has_inherited_folder_color ? custom_folder_icon : folder_icon, true);
 
 					String bd = directory.get_base_dir();
 					if (bd != "res://" && !bd.ends_with("/")) {
@@ -1234,10 +1260,10 @@ void FileSystemDock::_update_file_list(bool p_keep_selection, const Vector<Strin
 
 					files->set_item_metadata(-1, bd);
 					files->set_item_selectable(-1, false);
-					if (!editor_is_dark_icon_and_font && inherited_folder_color != default_folder_color) {
-						files->set_item_icon_modulate(-1, inherited_folder_color * ITEM_COLOR_SCALE);
+					if (has_inherited_folder_color) {
+						files->set_item_icon_modulate(-1, editor_is_dark_icon_and_font ? inherited_folder_color : inherited_folder_color * ITEM_COLOR_SCALE);
 					} else {
-						files->set_item_icon_modulate(-1, inherited_folder_color);
+						files->set_item_icon_modulate(-1, Color(1, 1, 1, 1));
 					}
 				}
 
@@ -1247,15 +1273,16 @@ void FileSystemDock::_update_file_list(bool p_keep_selection, const Vector<Strin
 						reversed ? i-- : i++) {
 					String dname = efd->get_subdir(i)->get_name();
 					String dpath = directory.path_join(dname) + "/";
-					bool has_custom_color = assigned_folder_colors.has(dpath);
+					Color this_folder_color;
+					bool has_custom_color = _get_effective_folder_color(dpath, this_folder_color);
 
-					files->add_item(dname, folder_icon, true);
+					files->add_item(dname, has_custom_color ? custom_folder_icon : folder_icon, true);
 					files->set_item_metadata(-1, dpath);
-					Color this_folder_color = has_custom_color ? folder_colors[assigned_folder_colors[dpath]] : inherited_folder_color;
-					if (!editor_is_dark_icon_and_font && this_folder_color != default_folder_color) {
-						this_folder_color *= ITEM_COLOR_SCALE;
+					if (has_custom_color) {
+						files->set_item_icon_modulate(-1, editor_is_dark_icon_and_font ? this_folder_color : this_folder_color * ITEM_COLOR_SCALE);
+					} else {
+						files->set_item_icon_modulate(-1, Color(1, 1, 1, 1));
 					}
-					files->set_item_icon_modulate(-1, this_folder_color);
 
 					if (previous_selection.has(dpath)) {
 						files->select(files->get_item_count() - 1, false);
@@ -3748,8 +3775,8 @@ void FileSystemDock::_file_and_folders_fill_popup(PopupMenu *p_popup, const Vect
 			p_popup->add_submenu_node_item(TTRC("Set Folder Color..."), folder_colors_menu);
 			p_popup->set_item_icon(-1, get_editor_theme_icon(SNAME("Paint")));
 
-			folder_colors_menu->add_icon_item(get_editor_theme_icon(SNAME("Folder")), TTRC("Default (Reset)"));
-			folder_colors_menu->set_item_icon_modulate(0, get_theme_color(SNAME("folder_icon_color"), SNAME("FileDialog")));
+			folder_colors_menu->add_icon_item(_get_folder_icon(false), TTRC("Default (Reset)"));
+			folder_colors_menu->set_item_icon_modulate(0, Color(1, 1, 1, 1));
 			folder_colors_menu->add_separator();
 
 			for (const KeyValue<String, Color> &E : folder_colors) {

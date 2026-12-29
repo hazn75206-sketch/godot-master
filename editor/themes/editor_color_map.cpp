@@ -231,6 +231,8 @@ void EditorColorMap::create() {
 	add_conversion_exception("CodeRegionFoldDownArrow");
 	add_conversion_exception("TextEditorPlay");
 	add_conversion_exception("Breakpoint");
+	// Colored folder icon: keep the JasperEngine-inspired yellow palette in both themes.
+	add_conversion_exception("FolderYellow");
 }
 
 void EditorColorMap::finish() {

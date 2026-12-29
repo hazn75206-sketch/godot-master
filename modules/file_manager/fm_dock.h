@@ -3,142 +3,314 @@
 
 #ifdef TOOLS_ENABLED
 
-#include "editor/plugins/editor_plugin.h"
 #include "core/input/input_event.h"
 #include "core/math/vector2.h"
+#include "core/templates/hash_set.h"
+#include "core/templates/vector.h"
+#include "editor/plugins/editor_plugin.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
+#include "scene/gui/control.h"
 #include "scene/gui/dialogs.h"
-#include "scene/gui/flow_container.h"
-#include "scene/gui/grid_container.h"
-#include "scene/gui/item_list.h"
+#include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
-#include "scene/gui/option_button.h"
 #include "scene/gui/panel_container.h"
+#include "scene/gui/popup_menu.h"
 #include "scene/gui/scroll_container.h"
-#include "scene/gui/tree.h"
-#include "core/templates/vector.h"
+#include "scene/main/timer.h"
 
-// Tree 4 kolom yang bisa di-seret keluar sebagai file (format drop standar
-// FileSystem dock + flag fm_copy agar selalu COPY, bukan MOVE).
-// Preview bawaan engine di-clip oleh jendela asal; overlay di viewport editor
-// dipakai supaya selama seret lintas jendela preview tetap terlihat.
-class McpFileTree : public Tree {
-	GDCLASS(McpFileTree, Tree);
+class McpFileManager;
+class McpFilePanel;
+
+struct McpFileEntry {
+	String name;
+	String path;
+	bool is_dir = false;
+	uint64_t size = 0;
+	uint64_t mtime = 0;
+};
+
+class McpFileList : public Control {
+	McpFilePanel *panel = nullptr;
+	Timer *long_press_timer = nullptr;
+
+	bool press_active = false;
+	bool long_press_armed = false;
+	bool dragging_started = false;
+	bool press_on_item = false;
+	bool press_on_icon = false;
+	Vector2 press_pos;
+	int press_row = -1;
+	float press_max_distance = 0.0f;
 
 	ObjectID screen_preview_id;
 
-	void _begin_screen_preview(int p_count);
+	void _on_long_press_timeout();
+	void _reset_press();
+	void _clear_press_state();
+	void _start_drag();
+	void _begin_screen_preview(const Vector<String> &p_paths);
 	void _update_screen_preview();
 	void _clear_screen_preview();
+	void _show_context_at(const Vector2 &p_screen_pos, int p_row);
+	void _handle_short_tap(int p_row, bool p_on_icon);
 
 protected:
-	void _notification(int p_what);
+	void _notification(int p_what) override;
+	void _gui_input(const Ref<InputEvent> &p_event) override;
+	void _draw() override;
 
 public:
-	virtual Variant get_drag_data(const Point2 &p_point) override;
-	McpFileTree() {}
+	McpFileList();
+	void setup(McpFilePanel *p_panel);
+	void update_content_height();
+	float row_height() const;
+	void cancel_drag_state();
+	void clear_screen_preview();
+	bool can_drop_data(const Point2 &p_point, const Variant &p_data) const override;
+	void drop_data(const Point2 &p_point, const Variant &p_data) override;
+};
+
+class McpFilePanel : public PanelContainer {
+	McpFileManager *manager = nullptr;
+	Label *path_label = nullptr;
+	ScrollContainer *scroll = nullptr;
+	McpFileList *list = nullptr;
+
+	String current_dir;
+	Vector<String> history;
+	int history_index = -1;
+	Vector<McpFileEntry> entries;
+	HashSet<String> selection;
+	int cursor_row = -1;
+	bool active = false;
+	int saved_scroll = 0;
+	int scroll_lock_count = 0;
+
+	void _on_header_gui_input(const Ref<InputEvent> &p_event);
+	void _apply_panel_style();
+	String _parent_dir() const;
+
+public:
+	void setup(McpFileManager *p_manager);
+	void activate();
+	void set_active(bool p_active);
+	bool is_active() const { return active; }
+
+	void initialize_dir(const String &p_dir);
+	void navigate_to(const String &p_dir, bool p_record_history = true);
+	void refresh();
+	bool can_go_back() const { return history_index > 0; }
+	bool can_go_forward() const { return history_index >= 0 && history_index + 1 < history.size(); }
+	bool go_back();
+	bool go_forward();
+	bool go_up();
+	void sync_to(const String &p_dir);
+
+	const String &get_current_dir() const { return current_dir; }
+	const Vector<McpFileEntry> &get_entries() const { return entries; }
+	int get_total_rows() const;
+	bool has_parent_row() const;
+	const McpFileEntry *get_entry_for_row(int p_row) const;
+	int get_row_for_path(const String &p_path) const;
+	int get_entry_row(int p_entry_index) const;
+
+	bool is_selected(const String &p_path) const { return selection.has(p_path); }
+	Vector<String> get_selected_paths() const;
+	bool has_selection() const { return !selection.empty(); }
+	void clear_selection();
+	void select_only(const String &p_path);
+	void toggle_selection(const String &p_path);
+	void select_all();
+
+	int get_cursor_row() const { return cursor_row; }
+	void set_cursor_row(int p_row, bool p_scroll = true);
+	const McpFileEntry *get_cursor_entry() const;
+	void ensure_cursor_visible();
+
+	McpFileList *get_list() const { return list; }
+	ScrollContainer *get_scroll() const { return scroll; }
+	McpFileManager *get_manager() const { return manager; }
+	void set_scroll_locked(bool p_locked);
+	float get_row_height() const;
+	void notify_entries_changed();
+
+	void apply_theme();
+	bool can_drop_data(const Point2 &p_point, const Variant &p_data) const override;
+	void drop_data(const Point2 &p_point, const Variant &p_data) override;
 };
 
 class McpFileManager : public PanelContainer {
 	GDCLASS(McpFileManager, PanelContainer);
 
-	Vector<String> shortcuts;
+	enum ContextItem {
+		CTX_OPEN,
+		CTX_COPY,
+		CTX_CUT,
+		CTX_COPY_OTHER,
+		CTX_MOVE_OTHER,
+		CTX_RENAME,
+		CTX_DELETE,
+		CTX_EXTRACT,
+		CTX_INFO,
+		CTX_PASTE,
+		CTX_MKDIR,
+	};
 
-	HBoxContainer *crumb_bar = nullptr;
-	ScrollContainer *crumb_scroll = nullptr;
-	LineEdit *search_box = nullptr;
-	OptionButton *sort_box = nullptr;
-	HFlowContainer *shortcut_bar = nullptr;
-	McpFileTree *list = nullptr;
+	enum class PendingKind {
+		NONE,
+		COPY,
+		MOVE,
+		DELETE,
+		RENAME,
+		EXTRACT,
+	};
+
+	enum class InputKind {
+		NONE,
+		RENAME,
+		MKDIR,
+	};
+
+	struct PendingOp {
+		PendingKind kind = PendingKind::NONE;
+		Vector<String> sources;
+		String dest_dir;
+		String dest_path;
+		McpFilePanel *target_panel = nullptr;
+		bool clear_clipboard = false;
+	};
+
+	McpFilePanel *left_panel = nullptr;
+	McpFilePanel *right_panel = nullptr;
+	McpFilePanel *active_panel = nullptr;
+
+	Button *btn_back = nullptr;
+	Button *btn_forward = nullptr;
+	Button *btn_new = nullptr;
+	Button *btn_sync = nullptr;
+	Button *btn_up = nullptr;
+	Button *btn_mode_copy = nullptr;
+	Button *btn_mode_move = nullptr;
 	Label *status_label = nullptr;
+	HBoxContainer *panel_row = nullptr;
 
-	AcceptDialog *confirm_dialog = nullptr;
+	PopupMenu *context_menu = nullptr;
+	ConfirmationDialog *confirm_dialog = nullptr;
 	AcceptDialog *input_dialog = nullptr;
 	AcceptDialog *info_dialog = nullptr;
 	Label *info_label = nullptr;
 	LineEdit *input_edit = nullptr;
-	String input_action;
 
 	Vector<String> clipboard;
 	bool clipboard_cut = false;
+	bool drag_move_mode = false;
 
-	String current_dir;
-	int sort_mode = 0;
+	PendingOp pending_op;
+	InputKind input_kind = InputKind::NONE;
+	McpFilePanel *context_panel = nullptr;
+	Vector<String> context_paths;
+	bool context_is_item = false;
+	String input_source_path;
+	String input_target_dir;
+	McpFilePanel *input_panel = nullptr;
+
+	Vector<String> shortcuts;
 	bool ui_built = false;
 	bool applying_theme_background = false;
 
-	// Tombol aksi (grid 3x3) & tombol navigasi.
-	Button *btn_back = nullptr;
-	Button *btn_home = nullptr;
-	Button *btn_refresh = nullptr;
-	Button *btn_open = nullptr;
-	Button *btn_copy = nullptr;
-	Button *btn_cut = nullptr;
-	Button *btn_paste = nullptr;
-	Button *btn_rename = nullptr;
-	Button *btn_delete = nullptr;
-	Button *btn_mkdir = nullptr;
-	Button *btn_extract = nullptr;
-	Button *btn_info = nullptr;
-	Vector<Button *> action_buttons;
-	Vector<String> action_icon_names;
-
 	void _build_ui();
-	void _build_shortcuts();
-	void _refresh();
-	void _go_to(const String &p_dir);
-	void _go_up();
-	void _on_home();
-	void _add_crumb(const String &p_label, const String &p_path);
-	void _add_crumb_separator();
+	void _update_controls();
 	void _apply_theme_background();
-	void _update_action_states();
-	void _on_multi_selected(TreeItem *p_item, int p_column, bool p_selected);
-	Vector<String> _selected_paths() const;
+	void _apply_button_icons();
+	McpFilePanel *_other_panel(McpFilePanel *p_panel) const;
+	void _set_active_panel(McpFilePanel *p_panel);
+	void _refresh_panels();
+
+	// Panel callbacks.
+	void _on_panel_activated(McpFilePanel *p_panel);
+	void _on_row_activated(McpFilePanel *p_panel, int p_row, bool p_on_icon);
+	void _on_context_requested(McpFilePanel *p_panel, int p_row, const Vector2 &p_screen_pos);
+	bool _on_list_keyboard(McpFileList *p_list, const Ref<InputEventKey> &p_key);
+	void _show_context_menu(McpFilePanel *p_panel, int p_row, const Vector2 &p_screen_pos);
+	void _on_context_id_pressed(int p_id);
+
+	// Navigation controls.
+	void _on_back_pressed();
+	void _on_forward_pressed();
+	void _on_up_pressed();
+	void _on_new_pressed();
+	void _on_sync_pressed();
+	void _on_mode_copy_pressed();
+	void _on_mode_move_pressed();
+	void _set_status(const String &p_text);
+
+	// Clipboard and item operations.
+	Vector<String> _context_selection() const;
+	void _open_path(McpFilePanel *p_panel, const String &p_path);
+	void _open_selected(McpFilePanel *p_panel);
 	String _fmt_size(uint64_t p_bytes) const;
 	String _icon_for(const String &p_name, bool p_dir) const;
-	void _do_copy(const Vector<String> &p_src, const String &p_dst_dir);
-	bool _do_move(const Vector<String> &p_src, const String &p_dst_dir);
-	void _reimport_copied(const Vector<String> &p_paths);
-	void _do_delete(const Vector<String> &p_src);
-	void _do_rename(const String &p_src, const String &p_new_name);
-	void _do_mkdir(const String &p_name);
-	void _do_extract(const String &p_zip);
-	void _do_extract_zip(const String &p_zip);
-	void _do_extract_tar(const String &p_path, bool p_gzipped);
-	void _show_info(const Vector<String> &p_src);
-	void _scan_if_inside_project(const String &p_path);
-	Error _copy_recursive(const String &p_from, const String &p_to, int &r_count);
+	bool _is_cut_path(const String &p_path) const;
+	void _copy_selection_to_clipboard(bool p_cut);
+	void _paste_into_active();
+	void _rename_selected(McpFilePanel *p_panel);
+	void _delete_selected(McpFilePanel *p_panel);
+	void _mkdir_in_panel(McpFilePanel *p_panel);
+	void _extract_path(const String &p_path);
+	void _show_info(const Vector<String> &p_paths);
+	void _copy_to_other_panel(McpFilePanel *p_panel);
+	void _move_to_other_panel(McpFilePanel *p_panel);
+
+	void _request_copy_move(const Vector<String> &p_sources, const String &p_dest_dir, bool p_copy, McpFilePanel *p_target, bool p_clear_clipboard = false);
+	bool _can_drop_to_dir(const String &p_dir, const Variant &p_data) const;
+
+	// Confirm/input dialogs.
+	void _show_conflict_dialog(const PendingOp &p_op);
+	void _on_confirm_pressed();
+	void _on_input_confirmed();
+	void _on_input_canceled();
+	void _ask_rename_conflict(const String &p_src, const String &p_dst, McpFilePanel *p_panel);
+	bool _path_exists(const String &p_path) const;
+
+	// Low level operations.
+	bool _copy_recursive(const String &p_from, const String &p_to, int &r_count);
+	Error _copy_recursive_impl(const String &p_from, const String &p_to, int &r_count);
 	Error _remove_recursive(const String &p_path);
+	bool _move_entry(const String &p_from, const String &p_to);
+	bool _copy_entry(const String &p_from, const String &p_to, int &r_count);
+	void _execute_copy_move(const PendingOp &p_op, bool p_overwrite);
+	void _execute_delete(const Vector<String> &p_sources);
+	void _execute_rename(const String &p_from, const String &p_to);
+	void _execute_mkdir(const String &p_dir, const String &p_name);
+	void _do_extract_now(const String &p_path);
+	void _do_extract_tar(const String &p_path, bool p_gzipped);
+	void _do_extract_zip(const String &p_zip);
+	String _unique_copy_name(const String &p_src, const String &p_dst_dir) const;
+	String _join_path(const String &p_dir, const String &p_name) const;
+	Vector<String> _collect_conflicts(const Vector<String> &p_sources, const String &p_dst_dir, bool p_copy) const;
+	void _collect_path_files(const String &p_path, Vector<String> &r_files) const;
+	void _hot_reload_paths(const Vector<String> &p_paths);
+	bool _is_project_path(const String &p_path) const;
 
-	void _on_item_activated();
-	void _open_path(const String &p_path);
-	void _on_open_selected();
-	Button *_make_action(const char *p_icon, const char *p_label, const char *p_tip, void (McpFileManager::*p_method)());
-	void _on_search_changed(const String &p_text);
-	void _on_sort_changed(int p_idx);
-	void _on_copy();
-	void _on_cut();
-	void _on_paste();
-	void _on_rename();
-	void _on_delete();
-	void _on_mkdir();
-	void _on_extract();
-	void _on_info();
-	void _on_confirm();
-	void _on_input_confirm();
-	bool _compare(const Variant &p_a, const Variant &p_b, int p_mode);
-	void _apply_button_icons();
-
+	// Drag/drop and preview.
+	friend class McpFileList;
+	friend class McpFilePanel;
+	void _handle_drop(McpFilePanel *p_panel, const String &p_target_dir, const Variant &p_data);
+	Control *_create_drag_preview(const Vector<String> &p_paths);
+	void _clear_all_drag_previews();
+	Color _theme_accent_color() const;
+	Color _theme_text_color() const;
 
 protected:
 	static void _bind_methods();
-	void _notification(int p_what);
+	void _notification(int p_what) override;
 
 public:
+	bool is_drag_move_mode() const { return drag_move_mode; }
 	void open_dir(const String &p_dir);
-	String get_current_dir() const { return current_dir; }
+	String get_current_dir() const;
+	void initialize_project_dirs();
 	McpFileManager();
 };
 
@@ -151,13 +323,8 @@ class McpFileManagerPlugin : public EditorPlugin {
 	void _open_manager();
 
 public:
-	// Registrasi editor dipisah dari constructor: ClassDB meng-instansiasi
-	// kelas ini saat generate dokumentasi (juga di Project Manager tanpa
-	// EditorNode), jadi constructor wajib bebas efek samping.
 	void setup();
 	static void open_file_manager() {
-		// The Inspector dock can outlive/rebuild editor plugins. Resolve a live
-		// instance at click time instead of silently relying on a stale singleton.
 		for (int i = instances.size() - 1; i >= 0; i--) {
 			McpFileManagerPlugin *plugin = instances[i];
 			if (plugin && plugin->is_inside_tree()) {

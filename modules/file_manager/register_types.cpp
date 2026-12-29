@@ -10,7 +10,6 @@
 void initialize_file_manager_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
-		GDREGISTER_CLASS(McpFileTree);
 		GDREGISTER_CLASS(McpFileManager);
 		GDREGISTER_CLASS(McpFileManagerPlugin);
 	}
