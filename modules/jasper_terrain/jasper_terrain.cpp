@@ -1,6 +1,7 @@
 #include "jasper_terrain.h"
 
 #include "core/error/error_macros.h"
+#include "core/object/class_db.h"
 #include "core/math/math_funcs.h"
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/3d/physics/collision_shape_3d.h"
