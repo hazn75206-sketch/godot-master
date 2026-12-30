@@ -8,7 +8,7 @@
 #include "scene/resources/sky.h"
 
 class WorldEnvironment;
-class JasperSkyboxMaterial;
+class SkyboxMaterial;
 
 class Skybox : public Node {
 	GDCLASS(Skybox, Node);
@@ -21,7 +21,7 @@ class Skybox : public Node {
 	Ref<Material> sky_material;
 
 	Ref<Sky> sky;
-	Ref<JasperSkyboxMaterial> default_material;
+	Ref<SkyboxMaterial> default_material;
 
 	WorldEnvironment *world_environment = nullptr;
 	bool owns_world_environment = false;

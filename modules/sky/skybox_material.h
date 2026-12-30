@@ -4,8 +4,8 @@
 #include "scene/resources/image_texture.h"
 #include "scene/resources/material.h"
 
-class JasperSkyboxMaterial : public Material {
-	GDCLASS(JasperSkyboxMaterial, Material);
+class SkyboxMaterial : public Material {
+	GDCLASS(SkyboxMaterial, Material);
 
 	Ref<Cubemap> texture;
 	Color color = Color(1.0, 1.0, 1.0, 1.0);
@@ -41,6 +41,6 @@ public:
 	virtual RID get_shader_rid() const override;
 	virtual RID get_rid() const override;
 
-	JasperSkyboxMaterial();
-	~JasperSkyboxMaterial();
+	SkyboxMaterial();
+	~SkyboxMaterial();
 };

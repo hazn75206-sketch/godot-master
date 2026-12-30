@@ -4,7 +4,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
-#include "jasper_skybox_material.h"
+#include "skybox_material.h"
 #include "scene/3d/world_environment.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
@@ -94,7 +94,7 @@ void Skybox::_cleanup_sky() {
 	previous_environment = Ref<Environment>();
 	previous_sky = Ref<Sky>();
 	sky = Ref<Sky>();
-	default_material = Ref<JasperSkyboxMaterial>();
+	default_material = Ref<SkyboxMaterial>();
 }
 
 void Skybox::_apply_sky() {
@@ -157,7 +157,7 @@ void Skybox::set_use_default_sky(bool p_enabled) {
 	if (use_default_sky) {
 		texture = Ref<Cubemap>();
 	} else if (texture.is_null()) {
-		texture = JasperSkyboxMaterial::get_default_cubemap();
+		texture = SkyboxMaterial::get_default_cubemap();
 	}
 	_apply_sky();
 	notify_property_list_changed();
@@ -168,7 +168,7 @@ bool Skybox::is_using_default_sky() const {
 }
 
 void Skybox::set_texture(const Ref<Cubemap> &p_texture) {
-	if (p_texture.is_null() || p_texture == JasperSkyboxMaterial::get_default_cubemap()) {
+	if (p_texture.is_null() || p_texture == SkyboxMaterial::get_default_cubemap()) {
 		use_default_sky = true;
 		texture = Ref<Cubemap>();
 	} else {
@@ -181,7 +181,7 @@ void Skybox::set_texture(const Ref<Cubemap> &p_texture) {
 
 Ref<Cubemap> Skybox::get_texture() const {
 	if (use_default_sky) {
-		return JasperSkyboxMaterial::get_default_cubemap();
+		return SkyboxMaterial::get_default_cubemap();
 	}
 	return texture;
 }

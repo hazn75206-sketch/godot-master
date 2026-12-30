@@ -5,8 +5,8 @@
 #include "scene/resources/material.h"
 #include "scene/resources/texture.h"
 
-class JasperProceduralSkyMaterial : public Material {
-	GDCLASS(JasperProceduralSkyMaterial, Material);
+class SkyProceduralMaterial : public Material {
+	GDCLASS(SkyProceduralMaterial, Material);
 
 	Color sky_color = Color(0.24, 0.47, 0.86);
 	Color horizon_color = Color(0.8, 0.87, 0.95);
@@ -82,6 +82,6 @@ public:
 
 	static void cleanup_shader();
 
-	JasperProceduralSkyMaterial();
-	~JasperProceduralSkyMaterial();
+	SkyProceduralMaterial();
+	~SkyProceduralMaterial();
 };

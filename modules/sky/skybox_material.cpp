@@ -1,4 +1,4 @@
-#include "jasper_skybox_material.h"
+#include "skybox_material.h"
 
 #include "core/io/image.h"
 #include "core/math/math_funcs.h"
@@ -15,11 +15,11 @@
 
 #include <cstring>
 
-Mutex JasperSkyboxMaterial::shader_mutex;
-RID JasperSkyboxMaterial::shader_cache;
-Ref<Cubemap> JasperSkyboxMaterial::default_cubemap;
+Mutex SkyboxMaterial::shader_mutex;
+RID SkyboxMaterial::shader_cache;
+Ref<Cubemap> SkyboxMaterial::default_cubemap;
 
-static Ref<Image> _jasper_load_png(const unsigned char *p_data, unsigned int p_len) {
+static Ref<Image> _load_png(const unsigned char *p_data, unsigned int p_len) {
 	Vector<uint8_t> bytes;
 	bytes.resize((int)p_len);
 	memcpy(bytes.ptrw(), p_data, p_len);
@@ -27,30 +27,30 @@ static Ref<Image> _jasper_load_png(const unsigned char *p_data, unsigned int p_l
 	Ref<Image> image;
 	image.instantiate();
 	Error err = image->load_png_from_buffer(bytes);
-	ERR_FAIL_COND_V_MSG(err != OK, Ref<Image>(), vformat("JasperSkybox: failed to decode a default sky face (error %d).", (int)err));
+	ERR_FAIL_COND_V_MSG(err != OK, Ref<Image>(), vformat("SkyboxMaterial: failed to decode a default sky face (error %d).", (int)err));
 	return image;
 }
 
-Ref<Cubemap> JasperSkyboxMaterial::get_default_cubemap() {
+Ref<Cubemap> SkyboxMaterial::get_default_cubemap() {
 	if (default_cubemap.is_null()) {
 		Vector<Ref<Image>> images;
-		images.push_back(_jasper_load_png(Daylight_Box_Right_png, Daylight_Box_Right_png_len));
-		images.push_back(_jasper_load_png(Daylight_Box_Left_png, Daylight_Box_Left_png_len));
-		images.push_back(_jasper_load_png(Daylight_Box_Top_png, Daylight_Box_Top_png_len));
-		images.push_back(_jasper_load_png(Daylight_Box_Bottom_png, Daylight_Box_Bottom_png_len));
-		images.push_back(_jasper_load_png(Daylight_Box_Front_png, Daylight_Box_Front_png_len));
-		images.push_back(_jasper_load_png(Daylight_Box_Back_png, Daylight_Box_Back_png_len));
+		images.push_back(_load_png(Daylight_Box_Right_png, Daylight_Box_Right_png_len));
+		images.push_back(_load_png(Daylight_Box_Left_png, Daylight_Box_Left_png_len));
+		images.push_back(_load_png(Daylight_Box_Top_png, Daylight_Box_Top_png_len));
+		images.push_back(_load_png(Daylight_Box_Bottom_png, Daylight_Box_Bottom_png_len));
+		images.push_back(_load_png(Daylight_Box_Front_png, Daylight_Box_Front_png_len));
+		images.push_back(_load_png(Daylight_Box_Back_png, Daylight_Box_Back_png_len));
 
 		Ref<Cubemap> cube;
 		cube.instantiate();
 		Error err = cube->create_from_images(images);
-		ERR_FAIL_COND_V_MSG(err != OK, Ref<Cubemap>(), vformat("JasperSkybox: failed to create the default cubemap (error %d).", (int)err));
+		ERR_FAIL_COND_V_MSG(err != OK, Ref<Cubemap>(), vformat("SkyboxMaterial: failed to create the default cubemap (error %d).", (int)err));
 		default_cubemap = cube;
 	}
 	return default_cubemap;
 }
 
-void JasperSkyboxMaterial::_update_texture_param() {
+void SkyboxMaterial::_update_texture_param() {
 	Ref<Cubemap> tex = get_texture();
 	if (tex.is_valid()) {
 		RS::get_singleton()->material_set_param(_get_material(), "sky_cube", tex->get_rid());
@@ -59,7 +59,7 @@ void JasperSkyboxMaterial::_update_texture_param() {
 	}
 }
 
-void JasperSkyboxMaterial::set_texture(const Ref<Cubemap> &p_texture) {
+void SkyboxMaterial::set_texture(const Ref<Cubemap> &p_texture) {
 	if (p_texture.is_null() || p_texture == get_default_cubemap()) {
 		use_default_sky = true;
 		texture = Ref<Cubemap>();
@@ -71,32 +71,32 @@ void JasperSkyboxMaterial::set_texture(const Ref<Cubemap> &p_texture) {
 	notify_property_list_changed();
 }
 
-Ref<Cubemap> JasperSkyboxMaterial::get_texture() const {
+Ref<Cubemap> SkyboxMaterial::get_texture() const {
 	if (use_default_sky) {
 		return get_default_cubemap();
 	}
 	return texture;
 }
 
-void JasperSkyboxMaterial::set_color(const Color &p_color) {
+void SkyboxMaterial::set_color(const Color &p_color) {
 	color = p_color;
 	RS::get_singleton()->material_set_param(_get_material(), "tint", color);
 }
 
-Color JasperSkyboxMaterial::get_color() const {
+Color SkyboxMaterial::get_color() const {
 	return color;
 }
 
-void JasperSkyboxMaterial::set_rotation(float p_degrees) {
+void SkyboxMaterial::set_rotation(float p_degrees) {
 	rotation = p_degrees;
 	RS::get_singleton()->material_set_param(_get_material(), "rotation_radians", Math::deg_to_rad(rotation));
 }
 
-float JasperSkyboxMaterial::get_rotation() const {
+float SkyboxMaterial::get_rotation() const {
 	return rotation;
 }
 
-void JasperSkyboxMaterial::set_use_default_sky(bool p_enabled) {
+void SkyboxMaterial::set_use_default_sky(bool p_enabled) {
 	if (use_default_sky == p_enabled) {
 		return;
 	}
@@ -110,36 +110,36 @@ void JasperSkyboxMaterial::set_use_default_sky(bool p_enabled) {
 	notify_property_list_changed();
 }
 
-bool JasperSkyboxMaterial::is_using_default_sky() const {
+bool SkyboxMaterial::is_using_default_sky() const {
 	return use_default_sky;
 }
 
-void JasperSkyboxMaterial::_validate_property(PropertyInfo &p_property) const {
+void SkyboxMaterial::_validate_property(PropertyInfo &p_property) const {
 	if (p_property.name == "texture" && use_default_sky) {
 		p_property.usage &= ~PROPERTY_USAGE_STORAGE;
 	}
 }
 
-Shader::Mode JasperSkyboxMaterial::get_shader_mode() const {
+Shader::Mode SkyboxMaterial::get_shader_mode() const {
 	return Shader::MODE_SKY;
 }
 
-RID JasperSkyboxMaterial::get_shader_cache() const {
+RID SkyboxMaterial::get_shader_cache() const {
 	_update_shader();
 	return shader_cache;
 }
 
-RID JasperSkyboxMaterial::get_rid() const {
+RID SkyboxMaterial::get_rid() const {
 	_update_shader();
 	RS::get_singleton()->material_set_shader(_get_material(), shader_cache);
 	return _get_material();
 }
 
-RID JasperSkyboxMaterial::get_shader_rid() const {
+RID SkyboxMaterial::get_shader_rid() const {
 	return get_shader_cache();
 }
 
-void JasperSkyboxMaterial::cleanup_shader() {
+void SkyboxMaterial::cleanup_shader() {
 	MutexLock lock(shader_mutex);
 	if (shader_cache.is_valid()) {
 		RS::get_singleton()->free_rid(shader_cache);
@@ -148,7 +148,7 @@ void JasperSkyboxMaterial::cleanup_shader() {
 	default_cubemap = Ref<Cubemap>();
 }
 
-void JasperSkyboxMaterial::_update_shader() {
+void SkyboxMaterial::_update_shader() {
 	MutexLock lock(shader_mutex);
 	if (shader_cache.is_valid()) {
 		return;
@@ -174,15 +174,15 @@ void sky() {
 )SHADER");
 }
 
-void JasperSkyboxMaterial::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_texture", "texture"), &JasperSkyboxMaterial::set_texture);
-	ClassDB::bind_method(D_METHOD("get_texture"), &JasperSkyboxMaterial::get_texture);
-	ClassDB::bind_method(D_METHOD("set_color", "color"), &JasperSkyboxMaterial::set_color);
-	ClassDB::bind_method(D_METHOD("get_color"), &JasperSkyboxMaterial::get_color);
-	ClassDB::bind_method(D_METHOD("set_rotation", "degrees"), &JasperSkyboxMaterial::set_rotation);
-	ClassDB::bind_method(D_METHOD("get_rotation"), &JasperSkyboxMaterial::get_rotation);
-	ClassDB::bind_method(D_METHOD("set_use_default_sky", "enabled"), &JasperSkyboxMaterial::set_use_default_sky);
-	ClassDB::bind_method(D_METHOD("is_using_default_sky"), &JasperSkyboxMaterial::is_using_default_sky);
+void SkyboxMaterial::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_texture", "texture"), &SkyboxMaterial::set_texture);
+	ClassDB::bind_method(D_METHOD("get_texture"), &SkyboxMaterial::get_texture);
+	ClassDB::bind_method(D_METHOD("set_color", "color"), &SkyboxMaterial::set_color);
+	ClassDB::bind_method(D_METHOD("get_color"), &SkyboxMaterial::get_color);
+	ClassDB::bind_method(D_METHOD("set_rotation", "degrees"), &SkyboxMaterial::set_rotation);
+	ClassDB::bind_method(D_METHOD("get_rotation"), &SkyboxMaterial::get_rotation);
+	ClassDB::bind_method(D_METHOD("set_use_default_sky", "enabled"), &SkyboxMaterial::set_use_default_sky);
+	ClassDB::bind_method(D_METHOD("is_using_default_sky"), &SkyboxMaterial::is_using_default_sky);
 
 	ADD_GROUP("Sky", "");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_default_sky"), "set_use_default_sky", "is_using_default_sky");
@@ -191,7 +191,7 @@ void JasperSkyboxMaterial::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "rotation", PROPERTY_HINT_RANGE, "-360,360,0.1,or_less,or_greater,degrees"), "set_rotation", "get_rotation");
 }
 
-JasperSkyboxMaterial::JasperSkyboxMaterial() {
+SkyboxMaterial::SkyboxMaterial() {
 	_set_material(RS::get_singleton()->material_create());
 	use_default_sky = true;
 	set_color(Color(1.0, 1.0, 1.0, 1.0));
@@ -199,5 +199,5 @@ JasperSkyboxMaterial::JasperSkyboxMaterial() {
 	_update_texture_param();
 }
 
-JasperSkyboxMaterial::~JasperSkyboxMaterial() {
+SkyboxMaterial::~SkyboxMaterial() {
 }

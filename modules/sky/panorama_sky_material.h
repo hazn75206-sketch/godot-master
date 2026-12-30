@@ -4,8 +4,8 @@
 #include "scene/resources/material.h"
 #include "scene/resources/texture.h"
 
-class JasperPanoramaSkyMaterial : public Material {
-	GDCLASS(JasperPanoramaSkyMaterial, Material);
+class SkyPanoramaMaterial : public Material {
+	GDCLASS(SkyPanoramaMaterial, Material);
 
 	Ref<Texture2D> panorama;
 	Color tint = Color(1.0, 1.0, 1.0, 1.0);
@@ -37,6 +37,6 @@ public:
 
 	static void cleanup_shader();
 
-	JasperPanoramaSkyMaterial();
-	~JasperPanoramaSkyMaterial();
+	SkyPanoramaMaterial();
+	~SkyPanoramaMaterial();
 };

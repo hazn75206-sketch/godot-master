@@ -3,8 +3,8 @@
 #include "core/os/mutex.h"
 #include "scene/resources/material.h"
 
-class JasperGradientSkyMaterial : public Material {
-	GDCLASS(JasperGradientSkyMaterial, Material);
+class GradientSkyMaterial : public Material {
+	GDCLASS(GradientSkyMaterial, Material);
 
 	Color top_color = Color(0.2, 0.45, 0.85);
 	Color horizon_color = Color(0.85, 0.9, 0.96);
@@ -45,6 +45,6 @@ public:
 
 	static void cleanup_shader();
 
-	JasperGradientSkyMaterial();
-	~JasperGradientSkyMaterial();
+	GradientSkyMaterial();
+	~GradientSkyMaterial();
 };

@@ -1,94 +1,94 @@
-#include "jasper_gradient_sky_material.h"
+#include "gradient_sky_material.h"
 
 #include "core/object/class_db.h"
 #include "servers/rendering/rendering_server.h"
 
-Mutex JasperGradientSkyMaterial::shader_mutex;
-RID JasperGradientSkyMaterial::shader_cache;
+Mutex GradientSkyMaterial::shader_mutex;
+RID GradientSkyMaterial::shader_cache;
 
-void JasperGradientSkyMaterial::set_top_color(const Color &p_color) {
+void GradientSkyMaterial::set_top_color(const Color &p_color) {
 	top_color = p_color;
 	RS::get_singleton()->material_set_param(_get_material(), "top_color", top_color);
 }
 
-Color JasperGradientSkyMaterial::get_top_color() const {
+Color GradientSkyMaterial::get_top_color() const {
 	return top_color;
 }
 
-void JasperGradientSkyMaterial::set_horizon_color(const Color &p_color) {
+void GradientSkyMaterial::set_horizon_color(const Color &p_color) {
 	horizon_color = p_color;
 	RS::get_singleton()->material_set_param(_get_material(), "horizon_color", horizon_color);
 }
 
-Color JasperGradientSkyMaterial::get_horizon_color() const {
+Color GradientSkyMaterial::get_horizon_color() const {
 	return horizon_color;
 }
 
-void JasperGradientSkyMaterial::set_bottom_color(const Color &p_color) {
+void GradientSkyMaterial::set_bottom_color(const Color &p_color) {
 	bottom_color = p_color;
 	RS::get_singleton()->material_set_param(_get_material(), "bottom_color", bottom_color);
 }
 
-Color JasperGradientSkyMaterial::get_bottom_color() const {
+Color GradientSkyMaterial::get_bottom_color() const {
 	return bottom_color;
 }
 
-void JasperGradientSkyMaterial::set_top_exponent(float p_value) {
+void GradientSkyMaterial::set_top_exponent(float p_value) {
 	top_exponent = CLAMP(p_value, 0.05f, 8.0f);
 	RS::get_singleton()->material_set_param(_get_material(), "top_exponent", top_exponent);
 }
 
-float JasperGradientSkyMaterial::get_top_exponent() const {
+float GradientSkyMaterial::get_top_exponent() const {
 	return top_exponent;
 }
 
-void JasperGradientSkyMaterial::set_bottom_exponent(float p_value) {
+void GradientSkyMaterial::set_bottom_exponent(float p_value) {
 	bottom_exponent = CLAMP(p_value, 0.05f, 8.0f);
 	RS::get_singleton()->material_set_param(_get_material(), "bottom_exponent", bottom_exponent);
 }
 
-float JasperGradientSkyMaterial::get_bottom_exponent() const {
+float GradientSkyMaterial::get_bottom_exponent() const {
 	return bottom_exponent;
 }
 
-void JasperGradientSkyMaterial::set_horizon_offset(float p_value) {
+void GradientSkyMaterial::set_horizon_offset(float p_value) {
 	horizon_offset = CLAMP(p_value, -1.0f, 1.0f);
 	RS::get_singleton()->material_set_param(_get_material(), "horizon_offset", horizon_offset);
 }
 
-float JasperGradientSkyMaterial::get_horizon_offset() const {
+float GradientSkyMaterial::get_horizon_offset() const {
 	return horizon_offset;
 }
 
-void JasperGradientSkyMaterial::set_intensity(float p_value) {
+void GradientSkyMaterial::set_intensity(float p_value) {
 	intensity = MAX(p_value, 0.0f);
 	RS::get_singleton()->material_set_param(_get_material(), "intensity", intensity);
 }
 
-float JasperGradientSkyMaterial::get_intensity() const {
+float GradientSkyMaterial::get_intensity() const {
 	return intensity;
 }
 
-Shader::Mode JasperGradientSkyMaterial::get_shader_mode() const {
+Shader::Mode GradientSkyMaterial::get_shader_mode() const {
 	return Shader::MODE_SKY;
 }
 
-RID JasperGradientSkyMaterial::get_shader_cache() const {
+RID GradientSkyMaterial::get_shader_cache() const {
 	_update_shader();
 	return shader_cache;
 }
 
-RID JasperGradientSkyMaterial::get_rid() const {
+RID GradientSkyMaterial::get_rid() const {
 	_update_shader();
 	RS::get_singleton()->material_set_shader(_get_material(), shader_cache);
 	return _get_material();
 }
 
-RID JasperGradientSkyMaterial::get_shader_rid() const {
+RID GradientSkyMaterial::get_shader_rid() const {
 	return get_shader_cache();
 }
 
-void JasperGradientSkyMaterial::cleanup_shader() {
+void GradientSkyMaterial::cleanup_shader() {
 	MutexLock lock(shader_mutex);
 	if (shader_cache.is_valid()) {
 		RS::get_singleton()->free_rid(shader_cache);
@@ -96,7 +96,7 @@ void JasperGradientSkyMaterial::cleanup_shader() {
 	}
 }
 
-void JasperGradientSkyMaterial::_update_shader() {
+void GradientSkyMaterial::_update_shader() {
 	MutexLock lock(shader_mutex);
 	if (shader_cache.is_valid()) {
 		return;
@@ -126,21 +126,21 @@ void sky() {
 )SHADER");
 }
 
-void JasperGradientSkyMaterial::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_top_color", "color"), &JasperGradientSkyMaterial::set_top_color);
-	ClassDB::bind_method(D_METHOD("get_top_color"), &JasperGradientSkyMaterial::get_top_color);
-	ClassDB::bind_method(D_METHOD("set_horizon_color", "color"), &JasperGradientSkyMaterial::set_horizon_color);
-	ClassDB::bind_method(D_METHOD("get_horizon_color"), &JasperGradientSkyMaterial::get_horizon_color);
-	ClassDB::bind_method(D_METHOD("set_bottom_color", "color"), &JasperGradientSkyMaterial::set_bottom_color);
-	ClassDB::bind_method(D_METHOD("get_bottom_color"), &JasperGradientSkyMaterial::get_bottom_color);
-	ClassDB::bind_method(D_METHOD("set_top_exponent", "value"), &JasperGradientSkyMaterial::set_top_exponent);
-	ClassDB::bind_method(D_METHOD("get_top_exponent"), &JasperGradientSkyMaterial::get_top_exponent);
-	ClassDB::bind_method(D_METHOD("set_bottom_exponent", "value"), &JasperGradientSkyMaterial::set_bottom_exponent);
-	ClassDB::bind_method(D_METHOD("get_bottom_exponent"), &JasperGradientSkyMaterial::get_bottom_exponent);
-	ClassDB::bind_method(D_METHOD("set_horizon_offset", "value"), &JasperGradientSkyMaterial::set_horizon_offset);
-	ClassDB::bind_method(D_METHOD("get_horizon_offset"), &JasperGradientSkyMaterial::get_horizon_offset);
-	ClassDB::bind_method(D_METHOD("set_intensity", "value"), &JasperGradientSkyMaterial::set_intensity);
-	ClassDB::bind_method(D_METHOD("get_intensity"), &JasperGradientSkyMaterial::get_intensity);
+void GradientSkyMaterial::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_top_color", "color"), &GradientSkyMaterial::set_top_color);
+	ClassDB::bind_method(D_METHOD("get_top_color"), &GradientSkyMaterial::get_top_color);
+	ClassDB::bind_method(D_METHOD("set_horizon_color", "color"), &GradientSkyMaterial::set_horizon_color);
+	ClassDB::bind_method(D_METHOD("get_horizon_color"), &GradientSkyMaterial::get_horizon_color);
+	ClassDB::bind_method(D_METHOD("set_bottom_color", "color"), &GradientSkyMaterial::set_bottom_color);
+	ClassDB::bind_method(D_METHOD("get_bottom_color"), &GradientSkyMaterial::get_bottom_color);
+	ClassDB::bind_method(D_METHOD("set_top_exponent", "value"), &GradientSkyMaterial::set_top_exponent);
+	ClassDB::bind_method(D_METHOD("get_top_exponent"), &GradientSkyMaterial::get_top_exponent);
+	ClassDB::bind_method(D_METHOD("set_bottom_exponent", "value"), &GradientSkyMaterial::set_bottom_exponent);
+	ClassDB::bind_method(D_METHOD("get_bottom_exponent"), &GradientSkyMaterial::get_bottom_exponent);
+	ClassDB::bind_method(D_METHOD("set_horizon_offset", "value"), &GradientSkyMaterial::set_horizon_offset);
+	ClassDB::bind_method(D_METHOD("get_horizon_offset"), &GradientSkyMaterial::get_horizon_offset);
+	ClassDB::bind_method(D_METHOD("set_intensity", "value"), &GradientSkyMaterial::set_intensity);
+	ClassDB::bind_method(D_METHOD("get_intensity"), &GradientSkyMaterial::get_intensity);
 
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "top_color"), "set_top_color", "get_top_color");
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "horizon_color"), "set_horizon_color", "get_horizon_color");
@@ -151,7 +151,7 @@ void JasperGradientSkyMaterial::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "intensity", PROPERTY_HINT_RANGE, "0,4,0.01"), "set_intensity", "get_intensity");
 }
 
-JasperGradientSkyMaterial::JasperGradientSkyMaterial() {
+GradientSkyMaterial::GradientSkyMaterial() {
 	_set_material(RS::get_singleton()->material_create());
 	set_top_color(Color(0.2, 0.45, 0.85));
 	set_horizon_color(Color(0.85, 0.9, 0.96));
@@ -162,5 +162,5 @@ JasperGradientSkyMaterial::JasperGradientSkyMaterial() {
 	set_intensity(1.0f);
 }
 
-JasperGradientSkyMaterial::~JasperGradientSkyMaterial() {
+GradientSkyMaterial::~GradientSkyMaterial() {
 }
