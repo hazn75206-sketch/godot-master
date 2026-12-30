@@ -1,5 +1,6 @@
 #include "volumetric_clouds_material.h"
 
+#include "core/object/class_db.h"
 #include "servers/rendering/rendering_server.h"
 
 Mutex VolumetricCloudsMaterial::shader_mutex;
