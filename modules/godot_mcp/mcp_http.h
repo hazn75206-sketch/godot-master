@@ -45,8 +45,13 @@ private:
 	std::atomic<bool> stopping{ false };
 
 	std::unique_ptr<std::thread> accept_thread;
-	std::vector<std::unique_ptr<std::thread>> conn_threads;
-	std::mutex conn_threads_mu;
+	struct Worker {
+		std::thread thread;
+		std::shared_ptr<std::atomic<bool>> finished;
+	};
+	std::vector<Worker> workers;
+	std::mutex workers_mu;
+	void _reap_workers();
 };
 
 #endif // GODOT_MCP_HTTP_H

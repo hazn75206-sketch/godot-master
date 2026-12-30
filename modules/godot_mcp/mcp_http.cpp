@@ -2,6 +2,7 @@
 
 #include "core/os/time.h"
 #include "core/io/json.h"
+#include "mcp_http_parse.h"
 #include "mcp_server.h"
 #include "mcp_tools.h"
 
@@ -10,15 +11,13 @@
 
 struct MCPHttpServer::Connection {
 	Ref<StreamPeerTCP> peer;
-	String recv_buf;
+	std::string recv_buf; // byte mentah, belum didekode.
+	mcp_parse::Request req;
 	String method;
 	String path;
 	String query;
 	Dictionary headers;
 	String body;
-	bool headers_done = false;
-	int body_remaining = 0;
-	bool chunked = false;
 	bool request_ready = false;
 	bool is_sse = false;
 	bool streaming = false;
@@ -69,31 +68,46 @@ void MCPHttpServer::stop() {
 		server->stop();
 	}
 	{
-		std::lock_guard<std::mutex> lk(conn_threads_mu);
-		for (auto &t : conn_threads) {
-			if (t->joinable()) {
-				t->join();
+		std::lock_guard<std::mutex> lk(workers_mu);
+		for (Worker &w : workers) {
+			if (w.thread.joinable()) {
+				w.thread.join();
 			}
 		}
-		conn_threads.clear();
+		workers.clear();
+	}
+}
+
+void MCPHttpServer::_reap_workers() {
+	std::lock_guard<std::mutex> lk(workers_mu);
+	for (size_t i = 0; i < workers.size();) {
+		if (workers[i].finished->load()) {
+			workers[i].thread.join();
+			workers.erase(workers.begin() + i);
+		} else {
+			i++;
+		}
 	}
 }
 
 void MCPHttpServer::_accept_loop() {
 	while (!stopping.load()) {
+		_reap_workers();
 		if (server.is_valid() && server->is_connection_available()) {
 			Ref<StreamPeerTCP> peer = server->take_connection();
 			if (peer.is_valid()) {
-			Connection *conn = memnew(Connection);
-			conn->peer = peer;
-			conn->peer_ip = String(peer->get_connected_host());
+				Connection *conn = memnew(Connection);
+				conn->peer = peer;
+				conn->peer_ip = String(peer->get_connected_host());
 				conn->last_activity = Time::get_singleton()->get_ticks_msec();
 				conn->last_heartbeat = conn->last_activity;
-				std::thread *t = new std::thread([this, conn] { _connection_loop(conn); });
-				{
-					std::lock_guard<std::mutex> lk(conn_threads_mu);
-					conn_threads.push_back(std::unique_ptr<std::thread>(t));
-				}
+				auto finished = std::make_shared<std::atomic<bool>>(false);
+				std::lock_guard<std::mutex> lk(workers_mu);
+				workers.push_back(Worker{ std::thread([this, conn, finished] {
+					_connection_loop(conn);
+					finished->store(true);
+				}),
+						finished });
 			}
 		} else {
 			std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -118,11 +132,11 @@ void MCPHttpServer::_connection_loop(Connection *p_conn) {
 				p_conn->query = String();
 				p_conn->headers = Dictionary();
 				p_conn->body = String();
-				p_conn->headers_done = false;
-				p_conn->body_remaining = 0;
-				p_conn->chunked = false;
+				p_conn->req = mcp_parse::Request();
 				p_conn->request_ready = false;
-				p_conn->recv_buf = String();
+				// recv_buf dibiarkan: bisa berisi request berikutnya.
+				// Hitung idle sejak respons terkirim, bukan sejak diterima.
+				p_conn->last_activity = Time::get_singleton()->get_ticks_msec();
 			}
 		}
 
@@ -142,8 +156,8 @@ void MCPHttpServer::_connection_loop(Connection *p_conn) {
 			if (Time::get_singleton()->get_ticks_msec() - p_conn->last_activity > 60000) {
 				break;
 			}
-		} else if (p_conn->request_ready == false && p_conn->headers_done && p_conn->body_remaining == 0 && Time::get_singleton()->get_ticks_msec() - p_conn->last_activity > 30000) {
-			// Idle persistent connection.
+		} else if (Time::get_singleton()->get_ticks_msec() - p_conn->last_activity > 30000) {
+			// Keep-alive idle, atau request yang tidak pernah selesai.
 			break;
 		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -156,111 +170,54 @@ bool MCPHttpServer::_read_request(Connection *p_conn) {
 		return false;
 	}
 	int avail = p_conn->peer->get_available_bytes();
-	if (avail <= 0) {
+	if (avail > 0) {
+		Vector<uint8_t> buf;
+		buf.resize(avail);
+		if (p_conn->peer->get_data(buf.ptrw(), avail) != OK) {
+			return false;
+		}
+		p_conn->recv_buf.append((const char *)buf.ptr(), avail);
+		p_conn->last_activity = Time::get_singleton()->get_ticks_msec();
+	}
+	if (p_conn->recv_buf.empty() && !p_conn->req.headers_done) {
 		return false;
 	}
-	Vector<uint8_t> buf;
-	buf.resize(avail);
-	p_conn->peer->get_data(buf.ptrw(), avail);
-	String chunk = String::utf8((const char *)buf.ptr(), avail);
-	p_conn->recv_buf += chunk;
 
-	if (!p_conn->headers_done) {
-		int hdr_end = p_conn->recv_buf.find("\r\n\r\n");
-		if (hdr_end == -1) {
-			return false;
-		}
-		String head = p_conn->recv_buf.substr(0, hdr_end);
-		p_conn->recv_buf = p_conn->recv_buf.substr(hdr_end + 4);
-		Vector<String> lines = head.split("\n");
-		if (!lines.is_empty()) {
-			Vector<String> parts = lines[0].split(" ");
-			if (parts.size() >= 2) {
-				p_conn->method = parts[0];
-				String full_path = parts[1];
-				int q = full_path.find("?");
-				if (q != -1) {
-					p_conn->path = full_path.substr(0, q);
-					p_conn->query = full_path.substr(q + 1);
-				} else {
-					p_conn->path = full_path;
-				}
-			}
-		}
-		for (int i = 1; i < lines.size(); i++) {
-			String line = lines[i].strip_edges();
-			if (line.is_empty()) {
-				continue;
-			}
-			int colon = line.find(":");
-			if (colon != -1) {
-				String name = line.substr(0, colon).strip_edges().to_lower();
-				String value = line.substr(colon + 1).strip_edges();
-				p_conn->headers[name] = value;
-			}
-		}
-		p_conn->headers_done = true;
-		String clen = p_conn->headers.get("content-length", String());
-		String te = p_conn->headers.get("transfer-encoding", String());
-		if (!clen.is_empty() && clen.is_valid_int()) {
-			p_conn->body_remaining = clen.to_int();
-		} else if (te.to_lower().contains("chunked")) {
-			p_conn->chunked = true;
-			p_conn->body_remaining = -1;
-		} else {
-			p_conn->body_remaining = 0;
-		}
+	mcp_parse::Result result = mcp_parse::feed(p_conn->req, p_conn->recv_buf);
+	if (result == mcp_parse::BAD) {
+		_send_response(p_conn, 400, "application/json", "{\"error\":\"bad request\"}", "Connection: close\r\n");
+		p_conn->peer->disconnect_from_host();
+		return false;
+	}
+	if (result == mcp_parse::NEED_MORE) {
+		return false;
 	}
 
-	if (p_conn->body_remaining > 0) {
-		if ((int)p_conn->recv_buf.length() >= p_conn->body_remaining) {
-			p_conn->body = p_conn->recv_buf.substr(0, p_conn->body_remaining);
-			p_conn->recv_buf = p_conn->recv_buf.substr(p_conn->body_remaining);
-			p_conn->body_remaining = 0;
-		} else {
-			return false;
-		}
-	} else if (p_conn->chunked) {
-		while (true) {
-			int crlf = p_conn->recv_buf.find("\r\n");
-			if (crlf == -1) {
-				return false;
+	const std::string &head_bytes = p_conn->req.head;
+	Vector<String> lines = String::utf8(head_bytes.data(), (int)head_bytes.size()).split("\n");
+	if (!lines.is_empty()) {
+		Vector<String> parts = lines[0].strip_edges().split(" ");
+		if (parts.size() >= 2) {
+			p_conn->method = parts[0];
+			String full_path = parts[1];
+			int q = full_path.find("?");
+			if (q != -1) {
+				p_conn->path = full_path.substr(0, q);
+				p_conn->query = full_path.substr(q + 1);
+			} else {
+				p_conn->path = full_path;
 			}
-			String size_line = p_conn->recv_buf.substr(0, crlf);
-			String hex = size_line.split(";")[0].strip_edges();
-			uint64_t size = 0;
-			for (int i = 0; i < hex.length(); i++) {
-				uint32_t v = 0;
-				char c = hex[i];
-				if (c >= '0' && c <= '9') {
-					v = c - '0';
-				} else if (c >= 'a' && c <= 'f') {
-					v = c - 'a' + 10;
-				} else if (c >= 'A' && c <= 'F') {
-					v = c - 'A' + 10;
-				} else {
-					return false;
-				}
-				size = size * 16 + v;
-			}
-			p_conn->recv_buf = p_conn->recv_buf.substr(crlf + 2);
-			if (size == 0) {
-				p_conn->body_remaining = 0;
-				p_conn->chunked = false;
-				p_conn->request_ready = true;
-				return true;
-			}
-			if ((uint64_t)p_conn->recv_buf.length() < size + 2) {
-				return false;
-			}
-			p_conn->body += p_conn->recv_buf.substr(0, size);
-			p_conn->recv_buf = p_conn->recv_buf.substr(size + 2);
 		}
 	}
-
-	if (p_conn->headers_done && p_conn->body_remaining == 0) {
-		p_conn->request_ready = true;
+	for (int i = 1; i < lines.size(); i++) {
+		String line = lines[i].strip_edges();
+		int colon = line.find(":");
+		if (colon != -1) {
+			p_conn->headers[line.substr(0, colon).strip_edges().to_lower()] = line.substr(colon + 1).strip_edges();
+		}
 	}
+	p_conn->body = String::utf8(p_conn->req.body.data(), (int)p_conn->req.body.size());
+	p_conn->request_ready = true;
 	return true;
 }
 

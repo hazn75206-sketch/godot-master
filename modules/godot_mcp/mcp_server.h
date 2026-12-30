@@ -121,7 +121,7 @@ private:
 	std::map<String, ToolDef> tools;
 	std::mutex tools_mu;
 
-	std::vector<MainThreadTask *> queue;
+	std::vector<std::shared_ptr<MainThreadTask>> queue;
 	std::mutex queue_mu;
 #endif
 

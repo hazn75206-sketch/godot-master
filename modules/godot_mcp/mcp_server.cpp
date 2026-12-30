@@ -798,24 +798,24 @@ Variant McpServer::run_tool(Variant (*p_handler)(const Dictionary &p_args), cons
 		return p_handler(p_arguments);
 	}
 #ifdef TOOLS_ENABLED
-	MainThreadTask task;
-	task.handler = p_handler;
-	task.args = p_arguments;
+	// shared_ptr: antrean ikut memiliki task, jadi tetap valid walau
+	// pemanggil sudah menyerah karena timeout.
+	std::shared_ptr<MainThreadTask> task = std::make_shared<MainThreadTask>();
+	task->handler = p_handler;
+	task->args = p_arguments;
 	{
 		std::lock_guard<std::mutex> lk(queue_mu);
-		queue.push_back(&task);
+		queue.push_back(task);
 	}
 	MessageQueue::get_singleton()->push_callable(callable_mp(this, &McpServer::_drain_tasks));
-	{
-		std::unique_lock<std::mutex> lk(task.mu);
-		task.cv.wait_for(lk, std::chrono::milliseconds(p_timeout_ms), [&] { return task.done; });
-	}
-	if (!task.done) {
-		task.done = true;
+
+	std::unique_lock<std::mutex> lk(task->mu);
+	if (!task->cv.wait_for(lk, std::chrono::milliseconds(p_timeout_ms), [&] { return task->done; })) {
+		task->done = true; // Batalkan; _drain_tasks akan melewatinya.
 		ERR_PRINT("Godot MCP: tool kehabisan waktu di thread utama");
 		return Dictionary{ { "content", Array{ Dictionary{ { "type", "text" }, { "text", "Timeout: main thread editor tidak merespons. Biasanya karena aplikasi Godot sedang di background. Bawa editor ke depan lalu coba lagi; tool file/log (filesystem_manage, read/write_script, glob, grep_code, logs_read) tetap bisa dipakai saat background." } } } }, { "isError", true } };
 	}
-	return task.result;
+	return task->result;
 #else
 	String err = "Eksekusi thread utama tidak tersedia.";
 	Dictionary econtent;
@@ -827,12 +827,12 @@ Variant McpServer::run_tool(Variant (*p_handler)(const Dictionary &p_args), cons
 
 void McpServer::_drain_tasks() {
 #ifdef TOOLS_ENABLED
-	std::vector<MainThreadTask *> tasks;
+	std::vector<std::shared_ptr<MainThreadTask>> tasks;
 	{
 		std::lock_guard<std::mutex> lk(queue_mu);
 		tasks.swap(queue);
 	}
-	for (MainThreadTask *t : tasks) {
+	for (const std::shared_ptr<MainThreadTask> &t : tasks) {
 		std::lock_guard<std::mutex> lk(t->mu);
 		if (!t->done) {
 			t->result = t->handler(t->args);
