@@ -168,7 +168,7 @@ bool Skybox::is_using_default_sky() const {
 }
 
 void Skybox::set_texture(const Ref<Cubemap> &p_texture) {
-	if (p_texture.is_null() || p_texture == SkyboxMaterial::get_default_cubemap()) {
+	if (p_texture.is_null() || p_texture->get_width() <= 0 || p_texture->get_height() <= 0 || p_texture->get_layers() != 6 || p_texture == SkyboxMaterial::get_default_cubemap()) {
 		use_default_sky = true;
 		texture = Ref<Cubemap>();
 	} else {
@@ -181,7 +181,7 @@ void Skybox::set_texture(const Ref<Cubemap> &p_texture) {
 
 Ref<Cubemap> Skybox::get_texture() const {
 	if (use_default_sky) {
-		return SkyboxMaterial::get_default_cubemap();
+		return Ref<Cubemap>();
 	}
 	return texture;
 }
@@ -273,7 +273,7 @@ void Skybox::_bind_methods() {
 	ADD_GROUP("Skybox", "");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "visible"), "set_visible", "get_visible");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_default_sky"), "set_use_default_sky", "is_using_default_sky");
-	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "texture", PROPERTY_HINT_RESOURCE_TYPE, Cubemap::get_class_static(), PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_EDITOR_INSTANTIATE_OBJECT), "set_texture", "get_texture");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "texture", PROPERTY_HINT_RESOURCE_TYPE, Cubemap::get_class_static(), PROPERTY_USAGE_DEFAULT), "set_texture", "get_texture");
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "color"), "set_color", "get_color");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "rotation", PROPERTY_HINT_RANGE, "-360,360,0.1,or_less,or_greater,degrees"), "set_rotation", "get_rotation");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "sky_material", PROPERTY_HINT_RESOURCE_TYPE, "Material"), "set_sky_material", "get_sky_material");

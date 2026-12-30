@@ -51,8 +51,8 @@ Ref<Cubemap> SkyboxMaterial::get_default_cubemap() {
 }
 
 void SkyboxMaterial::_update_texture_param() {
-	Ref<Cubemap> tex = get_texture();
-	if (tex.is_valid()) {
+	Ref<Cubemap> tex = use_default_sky ? get_default_cubemap() : texture;
+	if (tex.is_valid() && tex->get_width() > 0 && tex->get_height() > 0 && tex->get_layers() == 6) {
 		RS::get_singleton()->material_set_param(_get_material(), "sky_cube", tex->get_rid());
 	} else {
 		RS::get_singleton()->material_set_param(_get_material(), "sky_cube", Variant());
@@ -60,7 +60,7 @@ void SkyboxMaterial::_update_texture_param() {
 }
 
 void SkyboxMaterial::set_texture(const Ref<Cubemap> &p_texture) {
-	if (p_texture.is_null() || p_texture == get_default_cubemap()) {
+	if (p_texture.is_null() || p_texture->get_width() <= 0 || p_texture->get_height() <= 0 || p_texture->get_layers() != 6 || p_texture == get_default_cubemap()) {
 		use_default_sky = true;
 		texture = Ref<Cubemap>();
 	} else {
@@ -73,7 +73,7 @@ void SkyboxMaterial::set_texture(const Ref<Cubemap> &p_texture) {
 
 Ref<Cubemap> SkyboxMaterial::get_texture() const {
 	if (use_default_sky) {
-		return get_default_cubemap();
+		return Ref<Cubemap>();
 	}
 	return texture;
 }
@@ -168,8 +168,21 @@ void sky() {
 	float c = cos(rotation_radians);
 	float s = sin(rotation_radians);
 	vec3 rotated = vec3(c * dir.x + s * dir.z, dir.y, -s * dir.x + c * dir.z);
-	vec3 color = texture(sky_cube, rotated).rgb;
-	COLOR = color * tint.rgb;
+	vec3 color = texture(sky_cube, rotated).rgb * tint.rgb;
+
+	if (LIGHT0_ENABLED) {
+		vec3 sun_dir = normalize(LIGHT0_DIRECTION);
+		float sun_dot = dot(dir, sun_dir);
+		float radius = max(LIGHT0_SIZE * 0.5, radians(0.8));
+		float inner = radius * 0.85;
+		float above = smoothstep(0.0, 0.06, dir.y);
+		float disc = smoothstep(cos(radius), cos(inner), sun_dot) * above;
+		float halo = pow(max(sun_dot, 0.0), 32.0) * 0.6 * above;
+		vec3 sun_color = LIGHT0_COLOR * LIGHT0_ENERGY;
+		color += sun_color * (disc * 6.0 + halo);
+	}
+
+	COLOR = color;
 }
 )SHADER");
 }
@@ -186,7 +199,7 @@ void SkyboxMaterial::_bind_methods() {
 
 	ADD_GROUP("Sky", "");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_default_sky"), "set_use_default_sky", "is_using_default_sky");
-	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "texture", PROPERTY_HINT_RESOURCE_TYPE, Cubemap::get_class_static(), PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_EDITOR_INSTANTIATE_OBJECT), "set_texture", "get_texture");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "texture", PROPERTY_HINT_RESOURCE_TYPE, Cubemap::get_class_static(), PROPERTY_USAGE_DEFAULT), "set_texture", "get_texture");
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "color"), "set_color", "get_color");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "rotation", PROPERTY_HINT_RANGE, "-360,360,0.1,or_less,or_greater,degrees"), "set_rotation", "get_rotation");
 }
